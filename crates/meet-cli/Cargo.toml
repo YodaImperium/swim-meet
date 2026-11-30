@@ -7,3 +7,6 @@ edition.workspace = true
 anyhow.workspace = true
 meet-core = { path = "../meet-core" }
 chrono = "0.4"
+
+[lints]
+workspace = true

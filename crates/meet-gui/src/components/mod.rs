@@ -3,3 +3,4 @@
 //! element-based component, so module views can simply drop it in.
 
 pub mod banner;
+pub mod logo;

@@ -12,3 +12,5 @@ pub const SURFACE: u32 = 0x1e_1e_2e;
 pub const BORDER: u32 = 0x31_32_44;
 pub const TEXT: u32 = 0xcd_d6_f4;
 pub const MUTED: u32 = 0x7f_84_9c;
+pub const ERROR: u32 = 0xf3_8b_a8;
+pub const WARNING: u32 = 0xf9_e2_af;

@@ -4,6 +4,8 @@
 mod app;
 mod branding;
 mod components;
+mod import;
+mod inspect;
 mod modules;
 mod theme;
 mod views;
@@ -38,5 +40,9 @@ fn main() {
             |_, cx| cx.new(|_| SwimMeetApp::new()),
         )
         .expect("failed to open window");
+        // Bring the app (and any panels it opens, e.g. the file picker) to the
+        // front — without this, launched from a terminal the NSOpenPanel can
+        // open behind the terminal window and look like it never opened.
+        cx.activate(true);
     });
 }

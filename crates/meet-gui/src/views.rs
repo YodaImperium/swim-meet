@@ -2,7 +2,6 @@
 //! their functionality is implemented; `Meet` already reads from meet-core.
 
 use gpui_kit::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
-use meet_core::model::Course;
 
 use crate::app::SwimMeetApp;
 use crate::components::banner::Banner;
@@ -77,13 +76,19 @@ pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
         .into_any_element()
 }
 
-/// A module screen: title, description, and (for Meet) live data from
-/// meet-core. Everything else is a placeholder.
-pub fn module(id: ModuleId, app: &SwimMeetApp, _cx: &mut Context<SwimMeetApp>) -> AnyElement {
+/// A module screen: title header plus the module's body. Data modules render
+/// live from the parsed `Meet`; only Reports/Settings are still placeholders.
+pub fn module(id: ModuleId, app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
     let info = ModuleInfo::get(id);
 
     let body: AnyElement = match id {
-        ModuleId::MeetInfo => meet_overview(app).into_any_element(),
+        ModuleId::Import => crate::import::view(app, cx).into_any_element(),
+        ModuleId::MeetInfo => crate::inspect::meet_info(app),
+        ModuleId::Clubs => crate::inspect::clubs(app),
+        ModuleId::Athletes => crate::inspect::athletes(app),
+        ModuleId::Entries => crate::inspect::entries(app),
+        ModuleId::Heats => crate::inspect::heats(app),
+        ModuleId::Results => crate::inspect::results(app),
         _ => div()
             .text_sm()
             .text_color(rgb(theme::MUTED))
@@ -118,47 +123,4 @@ pub fn module(id: ModuleId, app: &SwimMeetApp, _cx: &mut Context<SwimMeetApp>) -
         )
         .child(div().flex_1().p_6().child(body))
         .into_any_element()
-}
-
-fn meet_overview(app: &SwimMeetApp) -> impl gpui_kit::IntoElement {
-    let rows: Vec<(String, String)> = match app.meet() {
-        Some(meet) => vec![
-            ("Name".to_string(), meet.name.clone()),
-            (
-                "Course".to_string(),
-                match meet.course {
-                    Course::Short25m => "25 m".to_string(),
-                    Course::M50 => "50 m".to_string(),
-                },
-            ),
-            ("Clubs".to_string(), meet.clubs.len().to_string()),
-            ("Athletes".to_string(), meet.athletes.len().to_string()),
-            ("Sessions".to_string(), meet.sessions.len().to_string()),
-            ("Entries".to_string(), meet.entries.len().to_string()),
-            ("Results".to_string(), meet.results.len().to_string()),
-        ],
-        None => vec![(
-            "Meet".to_string(),
-            "none loaded — open the Import module".to_string(),
-        )],
-    };
-
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .children(rows.into_iter().map(|(label, value)| {
-            div()
-                .flex()
-                .flex_row()
-                .gap_4()
-                .child(
-                    div()
-                        .w_32()
-                        .text_sm()
-                        .text_color(rgb(theme::MUTED))
-                        .child(label),
-                )
-                .child(div().text_sm().child(value))
-        }))
 }

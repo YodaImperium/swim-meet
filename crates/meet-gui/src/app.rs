@@ -11,6 +11,7 @@ use gpui_kit::{
 use meet_core::model::Meet;
 
 use crate::components::logo::Logo;
+use crate::import::{ImportOutcome, detect_codec};
 use crate::modules::{MODULES, ModuleId};
 use crate::theme;
 use crate::views;
@@ -28,6 +29,8 @@ enum Screen {
 pub struct SwimMeetApp {
     screen: Screen,
     meet: Option<Meet>,
+    import: Option<ImportOutcome>,
+    import_busy: bool,
 }
 
 impl SwimMeetApp {
@@ -35,14 +38,86 @@ impl SwimMeetApp {
         Self {
             screen: Screen::Home,
             meet: None,
+            import: None,
+            import_busy: false,
         }
     }
 
     /// Called by the Import module once a file has been parsed successfully.
-    #[allow(dead_code)] // wired up when the Import module lands
     pub fn load_meet(&mut self, meet: Meet) {
         self.meet = Some(meet);
-        self.screen = Screen::Home;
+    }
+
+    pub(crate) fn import_outcome(&self) -> Option<&ImportOutcome> {
+        self.import.as_ref()
+    }
+
+    pub(crate) fn import_busy(&self) -> bool {
+        self.import_busy
+    }
+
+    /// Kicks off the OS file picker, then reads + parses the chosen file off
+    /// the UI thread. Called from the Import module's button.
+    pub(crate) fn start_import(&mut self, cx: &mut Context<Self>) {
+        if self.import_busy {
+            return;
+        }
+        self.import_busy = true;
+        // Request the dialog synchronously here in the click handler: we are on
+        // the main thread and the app is properly borrowed, which is the only
+        // context in which the macOS backend reliably raises the panel.
+        // (Calling it from inside a spawned task left the panel unraised.)
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select a meet file".into()),
+        });
+        eprintln!("[import] picker requested");
+        // The task MUST be detached: dropping a gpui Task cancels the future,
+        // which would abort the import right after the click handler returns.
+        cx.spawn(async move |this, cx| {
+            let picked = rx.await.ok().and_then(std::result::Result::ok).flatten();
+            eprintln!("[import] file picker returned: {}", picked.is_some());
+            let Some(path) = picked.and_then(|v| v.into_iter().next()) else {
+                let _ = this.update(cx, |app, cx| {
+                    app.import_busy = false;
+                    cx.notify();
+                });
+                return;
+            };
+            eprintln!("[import] chosen: {}", path.display());
+            let outcome = cx
+                .background_spawn(async move {
+                    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                    let size = bytes.len();
+                    let codec = detect_codec(&path, &bytes)?;
+                    match codec.parse(&bytes, &meet_core::ParseOptions::default()) {
+                        Ok(report) => Ok(crate::import::ImportOutcome::from_report(path, size, report)),
+                        Err(err) => Ok((crate::import::ImportOutcome::from_error(path, size, err), None)),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.import_busy = false;
+                match outcome {
+                    Ok((outcome, meet)) => {
+                        if let Some(meet) = meet {
+                            app.load_meet(meet);
+                        }
+                        app.import = Some(outcome);
+                    }
+                    Err(msg) => {
+                        app.import = Some(crate::import::ImportOutcome::failed(
+                            std::path::PathBuf::new(),
+                            msg,
+                        ));
+                    }
+                }
+                cx.notify(); // async completion: repaint the window explicitly
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn open_module(&mut self, id: ModuleId) {

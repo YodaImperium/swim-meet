@@ -80,11 +80,22 @@ pub fn swim_time_to_millis(field: &[u8]) -> Option<u32> {
 /// Parse a fixed-width unsigned integer field (blank-padded allowed).
 #[must_use]
 pub fn parse_u16(field: &[u8]) -> Option<u16> {
-    todo!()
+    u16::try_from(parse_u32(field)?).ok()
 }
 
 /// Parse a fixed-width unsigned integer field (blank-padded allowed).
 #[must_use]
 pub fn parse_u32(field: &[u8]) -> Option<u32> {
-    todo!()
+    let field = field.trim_ascii();
+    if field.is_empty() {
+        return None;
+    }
+    let mut acc: u32 = 0;
+    for &b in field {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    }
+    Some(acc)
 }

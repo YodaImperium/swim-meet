@@ -48,12 +48,12 @@ impl ListType {
 }
 
 impl Gender {
-    fn from_bytes(raw: &[u8]) -> Self {
+    fn from_bytes(raw: &[u8]) -> Option<Self> {
         match raw {
-            b"M" => Self::Male,
-            b"F" => Self::Female,
-            b"D" => Self::Other,
-            _ => Self::Other,
+            b"M" => Some(Self::Male),
+            b"W" => Some(Self::Female),
+            b"X" => Some(Self::Other),
+            _ => None,
         }
     }
 }
@@ -164,6 +164,7 @@ impl<'a> Parser<'a> {
             b"VERANSTALTUNG" => self.handle_veranstaltung(body, offset + colon + 1),
             b"WETTKAMPF" => self.handle_wettkampf(body, offset + colon + 1),
             b"VEREIN" => self.handle_verein(body, offset + colon + 1),
+            b"ANSPRECHPARTNER" => self.handle_ansprechpartner(body, offset + colon + 1),
             b"ABSCHNITT" => self.handle_abschnitt(body, offset + colon + 1),
             b"PNMELDUNG" => self.handle_pnmeldung(body, offset + colon + 1),
             b"STARTPN" => self.handle_startpn(body, offset + colon + 1),
@@ -183,14 +184,20 @@ impl<'a> Parser<'a> {
         let mut fields = Fields::new(body);
 
         // Field 1 (mandatory): list type, e.g. WETTKAMPFERGEBNISLISTE.
-        let Some((rel, field)) = fields.next() else {
+        let Some((rel, listart)) = fields.next() else {
+            self.diags.push(
+                Severity::Error,
+                Span::new(body_offset, body_offset),
+                "DVS8_MISSING_FIELD",
+                "Missing field: Listart",
+            );
             return;
         };
-        let list_type = match ListType::from_bytes(field) {
+        let list_type = match ListType::from_bytes(listart) {
             Some(list_type) => list_type,
             None => {
                 self.diags.push(
-                    Severity::Warning,
+                    Severity::Error,
                     Span::new(body_offset, body_offset + rel),
                     "code",
                     "Unknown Format",
@@ -201,14 +208,31 @@ impl<'a> Parser<'a> {
 
         // Field 2 (mandatory): format version; only 8 is DSV8.
         let Some((rel, field)) = fields.next() else {
+            self.diags.push(
+                Severity::Error,
+                Span::new(body_offset, body_offset),
+                "DVS8_MISSING_FIELD",
+                "Missing field: Version",
+            );
             return;
         };
         match common::parse_u32(field) {
             Some(8) => self.format_version = Some(8),
             Some(v) => {
-                return;
+                self.diags.push(
+                    Severity::Info,
+                    Span::new(body_offset, body_offset + rel),
+                    "DSV8_VERSION_MISMATCH",
+                    "Found version != 8; continuing anyway",
+                );
             }
             None => {
+                self.diags.push(
+                    Severity::Error,
+                    Span::new(body_offset, body_offset + rel),
+                    "DSV8_PARSING",
+                    "Could not read field: Verssion",
+                );
                 return;
             }
         }
@@ -245,8 +269,8 @@ impl<'a> Parser<'a> {
             self.diags.push(
                 Severity::Error,
                 Span::new(body_offset, body_offset),
-                "code",
-                "Erzeuger is malformed",
+                "DSV8_MISSING_FIELD",
+                "ERZEUGER: One or multiple fields are missing",
             );
         }
     }
@@ -294,6 +318,12 @@ impl<'a> Parser<'a> {
         let mut fields = Fields::new(body);
 
         let Some((rel, wk_nummer)) = fields.next() else {
+            self.diags.push(
+                Severity::Error,
+                Span::new(body_offset, body_offset),
+                "DSV8_MISSING_FIELD",
+                "Missing Field: Wettkampfnr.",
+            );
             return;
         };
         let Some((rel, wk_art)) = fields.next() else {
@@ -324,6 +354,19 @@ impl<'a> Parser<'a> {
             todo!();
         };
 
+        let gender = match Gender::from_bytes(geschlecht) {
+            Some(gender) => gender,
+            None => {
+                self.diags.push(
+                    Severity::Warning,
+                    Span::new(body_offset, body_offset),
+                    "code",
+                    "message",
+                );
+                Gender::Other
+            }
+        };
+
         let number = parse_u16(wk_nummer).unwrap();
         let id = EventId(self.events.len() as u32);
         self.events.push(Event {
@@ -331,7 +374,7 @@ impl<'a> Parser<'a> {
             number: number,
             distance_m: parse_u16(einzelstrecke).unwrap(),
             stroke: Stroke::from_bytes(technik).unwrap(),
-            gender: Gender::from_bytes(geschlecht),
+            gender: gender,
             heats: Vec::new(),
         });
         self.event_by_number.insert(number, id);
@@ -377,6 +420,16 @@ impl<'a> Parser<'a> {
         self.club_by_code.insert(key, id);
     }
 
+    fn handle_ansprechpartner(&mut self, body: &'a [u8], body_offset: usize) {
+        self.diags.push(
+            Severity::Info,
+            Span::new(body_offset, body_offset),
+            "DSV8_SKIPPED",
+            "Ansprechpartner doesn't exist in data model yet.",
+        );
+        return;
+    }
+
     fn handle_karimeldung(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
 
@@ -415,6 +468,19 @@ impl<'a> Parser<'a> {
         let (first_name, last_name) = name_str.split_once(" ").unwrap_or((&name_str, " "));
         let start_no = parse_u32(veranstaltungs_id).unwrap();
 
+        let gender = match Gender::from_bytes(geschlecht) {
+            Some(gender) => gender,
+            None => {
+                self.diags.push(
+                    Severity::Warning,
+                    Span::new(body_offset, body_offset),
+                    "code",
+                    "message",
+                );
+                Gender::Other
+            }
+        };
+
         self.athletes.push(Athlete {
             id: id,
             club_id: self.clubs.last().unwrap().id,
@@ -422,7 +488,7 @@ impl<'a> Parser<'a> {
             first_name: first_name.to_string(), // CHANGE TO COPYLESS VERSION LATER
             last_name: last_name.to_string(),   // CHANGE TO COPYLESS VERSION LATER
             birth_year: parse_u16(jahrgang).unwrap(),
-            gender: Gender::from_bytes(geschlecht),
+            gender: gender,
         });
         self.athlete_by_start_no.insert(start_no, id);
     }

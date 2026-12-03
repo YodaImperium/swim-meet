@@ -70,8 +70,67 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
-/// Parse a swim-time field (`m:ss.hh`, `ss.hh`, or the sentinel used for
-/// "no time") into milliseconds.
+/// Split a DSV8 line at the first `:` into
+/// `(record-type keyword, byte offset of the ':', rest of line after ':')`.
+/// Returns `None` for lines without a `:` (e.g. `DATEIENDE`).
+#[must_use]
+pub fn split_record_type(line: &[u8]) -> Option<(&[u8], usize, &[u8])> {
+    // TODO: memchr(b':', line) — keyword = &line[..colon], rest = &line[colon+1..]
+    todo!()
+}
+
+/// Iterator over the `;`-separated fields of a record body (the part after
+/// the record-type colon)
+pub struct Fields<'a> {
+    line: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Fields<'a> {
+    #[must_use]
+    pub fn new(line: &'a [u8]) -> Self {
+        Self { line, pos: 0 }
+    }
+}
+
+impl<'a> Iterator for Fields<'a> {
+    type Item = (usize, &'a [u8]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.pos >= self.line.len() {
+            return None;
+        }
+
+        let start = self.pos;
+        let rest = &self.line[start..];
+
+        match memchr::memchr(b';', rest) {
+            Some(rel_nl) => {
+                let nl = start + rel_nl;
+                self.pos = nl + 1;
+                let end = if nl > start && self.line[nl - 1] == b'\r' {
+                    nl - 1
+                } else {
+                    nl
+                };
+                Some((start, &self.line[start..end]))
+            }
+            None => {
+                self.pos = self.line.len();
+                let end = if self.line.last() == Some(&b'\r') {
+                    self.line.len() - 1
+                } else {
+                    self.line.len()
+                };
+                Some((start, &self.line[start..end]))
+            }
+        }
+    }
+}
+
+/// Parse a swim-time field into milliseconds. DSV8 uses a decimal comma and
+/// optional hours: `ss,hh`, `m:ss,hh`, `hh:mm:ss,hh`; blank or the sentinel
+/// for "no time" yields `None`.
 #[must_use]
 pub fn swim_time_to_millis(field: &[u8]) -> Option<u32> {
     todo!()

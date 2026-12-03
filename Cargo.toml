@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/meet-core", "crates/meet-cli"]
+members = ["crates/meet-core", "crates/meet-cli", "crates/meet-gui"]
 resolver = "3"
 
 [workspace.package]
@@ -13,6 +13,11 @@ memchr = "2"
 quick-xml = "0.37"
 encoding_rs = "0.8"
 criterion = "0.5"
+# gpui-kit is the umbrella crate of the longbridge gpui ecosystem: it brings
+# gpui-pre (their gpui fork, aliased as `gpui`), gpui-component (60+ UI
+# components) and default assets. We build the GUI on the kit's gpui fork,
+# not on upstream zed gpui — the two cannot be mixed in one binary.
+gpui-kit = "0.11.0"
 
 [workspace.lints.clippy]
 all = "warn"

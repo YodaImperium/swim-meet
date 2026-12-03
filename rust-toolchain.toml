@@ -1,0 +1,5 @@
+# gpui-kit's macOS backend (gpui-pre-macos) uses std APIs like
+# Option::map_or_default that are only stable since ~Rust 1.98, so this
+# workspace needs a recent stable toolchain (pinned for reproducibility).
+[toolchain]
+channel = "1.100.1"

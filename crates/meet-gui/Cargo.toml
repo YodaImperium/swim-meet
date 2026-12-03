@@ -1,0 +1,11 @@
+[package]
+name = "meet-gui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+meet-core = { path = "../meet-core" }
+
+[lints]
+workspace = true

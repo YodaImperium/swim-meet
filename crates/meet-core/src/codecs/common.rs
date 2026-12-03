@@ -136,13 +136,11 @@ pub fn swim_time_to_millis(field: &[u8]) -> Option<u32> {
     todo!()
 }
 
-/// Parse a fixed-width unsigned integer field (blank-padded allowed).
 #[must_use]
 pub fn parse_u16(field: &[u8]) -> Option<u16> {
     u16::try_from(parse_u32(field)?).ok()
 }
 
-/// Parse a fixed-width unsigned integer field (blank-padded allowed).
 #[must_use]
 pub fn parse_u32(field: &[u8]) -> Option<u32> {
     let field = field.trim_ascii();

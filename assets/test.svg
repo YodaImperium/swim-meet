@@ -1,0 +1,13 @@
+<!--
+  SwimMeet logo — PLACEHOLDER, replace with the final artwork.
+  This file is the single source of truth for branding: the GUI embeds it
+  into the binary (crates/meet-gui/src/branding.rs) and it is used to derive
+  the OS-level app icon at packaging time (icns / ico / desktop entry).
+  gpui renders SVGs as an alpha mask tinted with a single color, so keep the
+  mark monochrome-friendly: opaque shapes on a transparent background.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="6" stroke-linecap="round">
+  <path d="M8 20q8-9 16 0t16 0t16 0"/>
+  <path d="M8 34q8-9 16 0t16 0t16 0"/>
+  <path d="M8 48q8-9 16 0t16 0t16 0"/>
+</svg>

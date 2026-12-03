@@ -6,6 +6,7 @@ use meet_core::model::Course;
 
 use crate::app::SwimMeetApp;
 use crate::components::banner::Banner;
+use crate::components::logo::Logo;
 use crate::modules::{MODULES, ModuleId, ModuleInfo};
 use crate::theme;
 
@@ -64,7 +65,12 @@ pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_sm().text_color(rgb(theme::MUTED)).child(subtitle))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::MUTED))
+                        .child(subtitle),
+                )
                 .child(div().h(px(8.0)))
                 .child(div().flex().flex_wrap().gap_4().children(cards)),
         )
@@ -98,7 +104,17 @@ pub fn module(id: ModuleId, app: &SwimMeetApp, _cx: &mut Context<SwimMeetApp>) -
                 .py_4()
                 .border_b_1()
                 .border_color(rgb(theme::BORDER))
-                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(info.title)),
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(Logo::new(22.0).color(rgb(theme::ACCENT_A)))
+                .child(
+                    div()
+                        .text_xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(info.title),
+                ),
         )
         .child(div().flex_1().p_6().child(body))
         .into_any_element()

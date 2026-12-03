@@ -2,18 +2,20 @@
 #![allow(clippy::wildcard_imports)]
 
 mod app;
+mod branding;
 mod components;
 mod modules;
 mod theme;
 mod views;
 
-use gpui_kit::{component::ThemeMode, *};
 use gpui_kit::component::Theme;
+use gpui_kit::{component::ThemeMode, *};
 
 use app::SwimMeetApp;
+use branding::AppAssets;
 
 fn main() {
-    application().run(|cx| {
+    application().with_assets(AppAssets).run(|cx| {
         init(cx);
         // Force dark mode; the kit ships light/dark themes and can follow the OS.
         Theme::change(ThemeMode::Dark, None, cx);
@@ -26,6 +28,10 @@ fn main() {
                     title: Some("SwimMeet".into()),
                     ..Default::default()
                 }),
+                // Groups the window under this app id in desktop environments
+                // (Linux) and taskbars; the OS-level icon itself comes from
+                // packaging, derived from assets/logo.svg.
+                app_id: Some("com.swimmeet.app".to_string()),
                 ..Default::default()
             },
             cx,

@@ -4,11 +4,13 @@ use gpui_kit::{
         label::Label,
         sidebar::{Sidebar, SidebarMenu, SidebarMenuItem},
     },
+    div,
     prelude::*,
-    div, rgb,
+    rgb,
 };
 use meet_core::model::Meet;
 
+use crate::components::logo::Logo;
 use crate::modules::{MODULES, ModuleId};
 use crate::theme;
 use crate::views;
@@ -90,11 +92,18 @@ impl SwimMeetApp {
 
         Sidebar::new("main-sidebar")
             .header(
-                div().p_4().child(
-                    Label::new("SwimMeet")
-                        .text_xl()
-                        .font_weight(gpui_kit::FontWeight::BOLD),
-                ),
+                div()
+                    .p_4()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(Logo::new(28.0).color(rgb(theme::ACCENT_A)))
+                    .child(
+                        Label::new("SwimMeet")
+                            .text_xl()
+                            .font_weight(gpui_kit::FontWeight::BOLD),
+                    ),
             )
             .children(std::iter::once(menu))
     }

@@ -12,7 +12,11 @@ use super::SourceEncoding;
 #[must_use]
 pub fn decode_input(input: &[u8], encoding: SourceEncoding) -> Cow<'_, str> {
     match encoding {
-        SourceEncoding::Windows1252 => encoding_rs::WINDOWS_1252.decode_without_bom_handling(input).0,
+        SourceEncoding::Windows1252 => {
+            encoding_rs::WINDOWS_1252
+                .decode_without_bom_handling(input)
+                .0
+        }
         SourceEncoding::Utf8 => String::from_utf8_lossy(input),
     }
 }

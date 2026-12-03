@@ -39,10 +39,34 @@ impl<'a> Iterator for Lines<'a> {
     type Item = (usize, &'a [u8]);
 
     fn next(&mut self) -> Option<Self::Item> {
-        // TODO: implement with memchr — find b'\n' from self.pos, yield the
-        // slice [pos..nl), advance past the terminator; handle "\r\n" and a
-        // final line without a trailing newline.
-        todo!()
+        if self.pos >= self.input.len() {
+            return None;
+        }
+
+        let start = self.pos;
+        let rest = &self.input[start..];
+
+        match memchr::memchr(b'\n', rest) {
+            Some(rel_nl) => {
+                let nl = start + rel_nl;
+                self.pos = nl + 1;
+                let end = if nl > start && self.input[nl - 1] == b'\r' {
+                    nl - 1
+                } else {
+                    nl
+                };
+                Some((start, &self.input[start..end]))
+            }
+            None => {
+                self.pos = self.input.len();
+                let end = if self.input.last() == Some(&b'\r') {
+                    self.input.len() - 1
+                } else {
+                    self.input.len()
+                };
+                Some((start, &self.input[start..end]))
+            }
+        }
     }
 }
 

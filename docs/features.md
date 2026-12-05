@@ -52,3 +52,16 @@ particular wants its own surfaces, e.g. a **diff panel** showing what changed
 1. Import → 2. Meet/Athletes/Clubs (read-only tables, then editing) → 3. Entries →
    4. Heats & Lanes (pure logic on `heat_lane`, headless-testable) → 5. Results →
    6. Reports → Settings → export.
+
+## Status (2026-12, branch feature/gui-inspect)
+
+- **Import** — done: file picker + drag & drop, DSV8/LENEX/SDIF detection,
+  strict/encoding options, panic-safe against WIP codecs, diagnostics panel.
+- **Meet / Clubs / Athletes / Entries / Heats / Results / Reports / Settings** —
+  done as read-only-but-interactive screens: master-detail splits, selectable
+  tables, athlete search, working heat seeding (`logic::seeding`), ranking
+  (`logic::ranking`), report text previews (`logic::reports`), live theme +
+  lane-count settings.
+- Still open: editing (add/scratch entries, enter results), export (blocked on
+  meet-core write codecs), PDF/print of reports, rounds (heats→finals), relays,
+  pool-side diff panel, timing integration.

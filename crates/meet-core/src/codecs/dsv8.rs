@@ -142,6 +142,95 @@ impl<'a> Parser<'a> {
         self.lines.next()
     }
 
+    fn require<'f>(
+        &mut self,
+        fields: &mut Fields<'f>,
+        base: usize,
+        end: usize,
+        name: &'static str,
+    ) -> Option<(usize, &'f [u8])> {
+        match fields.next() {
+            Some((rel, raw)) if !raw.trim_ascii().is_empty() => Some((rel, raw)), //ONLY TRIMS WHITESPACE IN ASCII, but fine as this is space
+            Some((rel, raw)) => {
+                self.diags.push(
+                    Severity::Error,
+                    Span::new(base + rel, base + rel + raw.len()),
+                    "DSV8_MISSING_FIELD",
+                    format!("required field {name} is empty"),
+                );
+                None
+            }
+            None => {
+                self.diags.push(
+                    Severity::Error,
+                    Span::new(end, end),
+                    "DSV8_MISSING_FIELD",
+                    format!("required field {name} is missing"),
+                );
+                None
+            }
+        }
+    }
+
+    fn require_u32(
+        &mut self,
+        fields: &mut Fields,
+        base: usize,
+        end: usize,
+        name: &'static str,
+    ) -> Option<u32> {
+        let Some((rel, raw)) = self.require(fields, base, end, name) else {
+            return None;
+        };
+        match common::parse_u32(raw) {
+            Some(v) => Some(v),
+            None => {
+                self.diags.push(
+                    Severity::Error,
+                    Span::new(base + rel, base + rel + raw.len()),
+                    "DSV8_INVALID_FIELD",
+                    format!("{name} {:?} is not a number", String::from_utf8_lossy(raw)),
+                );
+                None
+            }
+        }
+    }
+
+    fn require_u16(
+        &mut self,
+        fields: &mut Fields,
+        base: usize,
+        end: usize,
+        name: &'static str,
+    ) -> Option<u16> {
+        let Some((rel, raw)) = self.require(fields, base, end, name) else {
+            return None;
+        };
+        match common::parse_u16(raw) {
+            Some(v) => Some(v),
+            None => {
+                self.diags.push(
+                    Severity::Error,
+                    Span::new(base + rel, base + rel + raw.len()),
+                    "DSV8_INVALID_FIELD",
+                    format!("{name} {:?} is not a number", String::from_utf8_lossy(raw)),
+                );
+                None
+            }
+        }
+    }
+
+    fn optional<'f>(
+        &mut self,
+        fields: &mut Fields<'f>,
+        _name: &'static str,
+    ) -> Option<(usize, &'f [u8])> {
+        match fields.next() {
+            Some((rel, raw)) if !raw.trim_ascii().is_empty() => Some((rel, raw)),
+            _ => None,
+        }
+    }
+
     /// Split `line` at the first `:` (see `common::split_record_type`) into
     /// the record-type keyword and the record body, then split the body into
     /// `;`-separated fields (see `common::Fields`) and dispatch on the
@@ -182,15 +271,10 @@ impl<'a> Parser<'a> {
 
     fn handle_format(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
         // Field 1 (mandatory): list type, e.g. WETTKAMPFERGEBNISLISTE.
-        let Some((rel, listart)) = fields.next() else {
-            self.diags.push(
-                Severity::Error,
-                Span::new(body_offset, body_offset),
-                "DVS8_MISSING_FIELD",
-                "Missing field: Listart",
-            );
+        let Some((rel, listart)) = self.require(&mut fields, body_offset, end, "Listart") else {
             return;
         };
         let list_type = match ListType::from_bytes(listart) {
@@ -207,13 +291,7 @@ impl<'a> Parser<'a> {
         };
 
         // Field 2 (mandatory): format version; only 8 is DSV8.
-        let Some((rel, field)) = fields.next() else {
-            self.diags.push(
-                Severity::Error,
-                Span::new(body_offset, body_offset),
-                "DVS8_MISSING_FIELD",
-                "Missing field: Version",
-            );
+        let Some((rel, field)) = self.require(&mut fields, body_offset, end, "Version") else {
             return;
         };
         match common::parse_u32(field) {
@@ -260,9 +338,11 @@ impl<'a> Parser<'a> {
             return;
         }
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let has_all_three =
-            fields.next().is_some() && fields.next().is_some() && fields.next().is_some();
+        let has_all_three = self.require(&mut fields, body_offset, end, "Name").is_some()
+            && self.require(&mut fields, body_offset, end, "Version").is_some()
+            && self.require(&mut fields, body_offset, end, "E-Mail").is_some();
         if has_all_three {
             self.has_erzeuger = true;
         } else {
@@ -277,17 +357,20 @@ impl<'a> Parser<'a> {
 
     fn handle_veranstaltung(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, bezeichnung)) = fields.next() else {
+        let Some((rel, bezeichnung)) = self.require(&mut fields, body_offset, end, "Bezeichnung")
+        else {
             return;
         };
-        let Some((rel, ort)) = fields.next() else {
+        let Some((rel, ort)) = self.require(&mut fields, body_offset, end, "Ort") else {
             return;
         };
-        let Some((rel, bahnlaenge)) = fields.next() else {
+        let Some(bahnlaenge) = self.require_u32(&mut fields, body_offset, end, "Bahnlänge") else {
             return;
         };
-        let Some((rel, zeitmessung)) = fields.next() else {
+        let Some((rel, zeitmessung)) = self.require(&mut fields, body_offset, end, "Zeitmessung")
+        else {
             return;
         };
 
@@ -296,19 +379,23 @@ impl<'a> Parser<'a> {
 
     fn handle_abschnitt(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, nummer)) = fields.next() else {
+        let Some(nummer) = self.require_u16(&mut fields, body_offset, end, "Abschnittsnr.") else {
             return;
         };
-        let Some((rel, date)) = fields.next() else {
+        let Some((_, date)) = self.require(&mut fields, body_offset, end, "Abschnittsdatum") else {
             return;
         };
-        let Some((rel, time)) = fields.next() else {
+        let Some((_, time)) = self.require(&mut fields, body_offset, end, "Anfangszeit") else {
+            return;
+        };
+        let Some((_, relative)) = self.optional(&mut fields, "Relative Angabe") else {
             return;
         };
 
         self.sessions.push(Session {
-            number: parse_u16(nummer).unwrap(),
+            number: nummer,
             date: NaiveDate::parse_from_str(&String::from_utf8_lossy(date), "%d.%m.%Y").unwrap(),
             events: Vec::new(),
         });
@@ -316,43 +403,41 @@ impl<'a> Parser<'a> {
 
     fn handle_wettkampf(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, wk_nummer)) = fields.next() else {
-            self.diags.push(
-                Severity::Error,
-                Span::new(body_offset, body_offset),
-                "DSV8_MISSING_FIELD",
-                "Missing Field: Wettkampfnr.",
-            );
+        let Some((rel, wk_nummer)) = self.require(&mut fields, body_offset, end, "Wettkampfnr.")
+        else {
             return;
         };
-        let Some((rel, wk_art)) = fields.next() else {
+        let Some((rel, wk_art)) = self.require(&mut fields, body_offset, end, "Wettkampfart")
+        else {
             return;
         };
-        let Some((rel, abschnitt_nr)) = fields.next() else {
+        let Some((rel, abschnitt_nr)) =
+            self.require(&mut fields, body_offset, end, "Abschnittsnr.")
+        else {
             return;
         };
-        let Some((rel, n_starter)) = fields.next() else {
+        let Some((rel, n_starter)) = self.require(&mut fields, body_offset, end, "Anzahl Starter")
+        else {
             return;
         };
-        let Some((rel, einzelstrecke)) = fields.next() else {
+        let Some((rel, einzelstrecke)) =
+            self.require(&mut fields, body_offset, end, "Einzehlstrecke")
+        else {
             return;
         };
-        let Some((rel, technik)) = fields.next() else {
+        let Some((rel, technik)) = self.require(&mut fields, body_offset, end, "Technik") else {
             return;
         };
-        let Some((rel, ausuebung)) = fields.next() else {
+        let Some((rel, ausuebung)) = self.require(&mut fields, body_offset, end, "Ausuebung") else {
             return;
         };
-        let Some((rel, geschlecht)) = fields.next() else {
+        let Some((rel, geschlecht)) = self.require(&mut fields, body_offset, end, "Geschlecht") else {
             return;
         };
-        let Some((rel, qualifikations_wk)) = fields.next() else {
-            todo!();
-        };
-        let Some((rel, qualifikations_wk_art)) = fields.next() else {
-            todo!();
-        };
+        let _ = self.optional(&mut fields, "Qualifikations-WK");
+        let _ = self.optional(&mut fields, "Qualifikations-WK-Art");
 
         let gender = match Gender::from_bytes(geschlecht) {
             Some(gender) => gender,
@@ -382,25 +467,27 @@ impl<'a> Parser<'a> {
 
     fn handle_verein(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, vereinsbezeichnung)) = fields.next() else {
+        let Some((rel, vereinsbezeichnung)) =
+            self.require(&mut fields, body_offset, end, "Vereinsbezeichnung")
+        else {
             return;
         };
-        let Some((rel, vereinskennzahl)) = fields.next() else {
+        let Some((rel, vereinskennzahl)) =
+            self.require(&mut fields, body_offset, end, "Vereinskennzahl")
+        else {
             return;
         };
-        let Some((rel, lsn)) = fields.next() else {
+        let Some((rel, lsn)) = self.require(&mut fields, body_offset, end, "LSN") else {
             return;
         };
-        let Some((rel, wa_country)) = fields.next() else {
+        let Some((rel, wa_country)) = self.require(&mut fields, body_offset, end, "WA-Land") else {
             return;
         };
-        let billing = match fields.next() {
-            Some((_rel, lastschrift)) if !lastschrift.trim_ascii().is_empty() => {
-                Some(String::from_utf8_lossy(lastschrift).into_owned())
-            }
-            _ => None,
-        };
+        let billing = self
+            .optional(&mut fields, "Lastschrift")
+            .map(|(_rel, lastschrift)| String::from_utf8_lossy(lastschrift).into_owned());
 
         let key = String::from_utf8_lossy(vereinskennzahl).into_owned();
         if let Some(&existing) = self.club_by_code.get(&key) {
@@ -432,41 +519,44 @@ impl<'a> Parser<'a> {
 
     fn handle_karimeldung(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, nummer)) = fields.next() else {
+        let Some((rel, nummer)) = self.require(&mut fields, body_offset, end, "Nummer") else {
             return;
         };
-        let Some((rel, name)) = fields.next() else {
+        let Some((rel, name)) = self.require(&mut fields, body_offset, end, "Name") else {
             return;
         };
-        let Some((rel, gruppe)) = fields.next() else {
+        let Some((rel, gruppe)) = self.require(&mut fields, body_offset, end, "Gruppe") else {
             return;
         };
     }
 
     fn handle_pnmeldung(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, name)) = fields.next() else {
+        let Some((rel, name)) = self.require(&mut fields, body_offset, end, "Name") else {
             return;
         };
-        let Some((rel, dsv_id)) = fields.next() else {
+        let Some((rel, dsv_id)) = self.require(&mut fields, body_offset, end, "DSV-ID") else {
             return;
         };
-        let Some((rel, veranstaltungs_id)) = fields.next() else {
+        let Some(start_no) =
+            self.require_u32(&mut fields, body_offset, end, "Veranstaltungs-ID")
+        else {
             return;
         };
-        let Some((rel, geschlecht)) = fields.next() else {
+        let Some((rel, geschlecht)) = self.require(&mut fields, body_offset, end, "Geschlecht") else {
             return;
         };
-        let Some((rel, jahrgang)) = fields.next() else {
+        let Some(birth_year) = self.require_u16(&mut fields, body_offset, end, "Jahrgang") else {
             return;
         };
 
         let id = AthleteId(self.athletes.len() as u32);
         let name_str = String::from_utf8_lossy(name).into_owned();
         let (first_name, last_name) = name_str.split_once(" ").unwrap_or((&name_str, " "));
-        let start_no = parse_u32(veranstaltungs_id).unwrap();
 
         let gender = match Gender::from_bytes(geschlecht) {
             Some(gender) => gender,
@@ -487,7 +577,7 @@ impl<'a> Parser<'a> {
             start_no: start_no,
             first_name: first_name.to_string(), // CHANGE TO COPYLESS VERSION LATER
             last_name: last_name.to_string(),   // CHANGE TO COPYLESS VERSION LATER
-            birth_year: parse_u16(jahrgang).unwrap(),
+            birth_year,
             gender: gender,
         });
         self.athlete_by_start_no.insert(start_no, id);
@@ -495,24 +585,23 @@ impl<'a> Parser<'a> {
 
     fn handle_startpn(&mut self, body: &'a [u8], body_offset: usize) {
         let mut fields = Fields::new(body);
+        let end = body_offset + body.len();
 
-        let Some((rel, schwimmer_id)) = fields.next() else {
+        let Some(start_no) =
+            self.require_u32(&mut fields, body_offset, end, "Veranstaltungs-ID des Schwimmers")
+        else {
             return;
         };
-        let Some((rel, wk_nummer)) = fields.next() else {
+        let Some(event_no) = self.require_u16(&mut fields, body_offset, end, "Wettkampfnummer")
+        else {
             return;
         };
-        let Some((rel, meldezeit)) = fields.next() else {
+        let Some((_rel, _meldezeit)) = self.require(&mut fields, body_offset, end, "Meldezeit")
+        else {
             return;
         };
 
-        let Some(event_no) = parse_u16(wk_nummer) else {
-            return;
-        };
         let Some(&event_id) = self.event_by_number.get(&event_no) else {
-            return;
-        };
-        let Some(start_no) = parse_u32(schwimmer_id) else {
             return;
         };
         let Some(&athlete_id) = self.athlete_by_start_no.get(&start_no) else {

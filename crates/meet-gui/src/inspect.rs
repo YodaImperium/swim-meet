@@ -67,14 +67,17 @@ pub fn table(headers: &[&'static str], rows: Vec<Vec<String>>) -> AnyElement {
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(*h)
         }));
-    let body = div().flex().flex_col().children(rows.into_iter().map(|row| {
-        div()
-            .flex()
-            .flex_row()
-            .gap_6()
-            .py_1()
-            .children(row.into_iter().map(|cell| div().text_sm().child(cell)))
-    }));
+    let body = div()
+        .flex()
+        .flex_col()
+        .children(rows.into_iter().map(|row| {
+            div()
+                .flex()
+                .flex_row()
+                .gap_6()
+                .py_1()
+                .children(row.into_iter().map(|cell| div().text_sm().child(cell)))
+        }));
     div()
         .flex()
         .flex_col()
@@ -107,9 +110,10 @@ fn events_by_id(meet: &Meet) -> HashMap<u32, &Event> {
 }
 
 fn athlete_name(meet: &Meet, id: AthleteId) -> String {
-    meet.athletes
-        .get(id.0 as usize)
-        .map_or_else(|| format!("#{}", id.0), |a| format!("{}, {}", a.last_name.trim(), a.first_name.trim()))
+    meet.athletes.get(id.0 as usize).map_or_else(
+        || format!("#{}", id.0),
+        |a| format!("{}, {}", a.last_name.trim(), a.first_name.trim()),
+    )
 }
 
 fn club_code(meet: &Meet, id: meet_core::model::ClubId) -> String {
@@ -119,7 +123,9 @@ fn club_code(meet: &Meet, id: meet_core::model::ClubId) -> String {
 }
 
 pub fn meet_info(app: &SwimMeetApp) -> AnyElement {
-    let Some(meet) = app.meet() else { return no_meet() };
+    let Some(meet) = app.meet() else {
+        return no_meet();
+    };
     let mut col = div().flex().flex_col().gap_4();
     col = col.child(table(
         &["Property", "Value"],
@@ -156,14 +162,19 @@ pub fn meet_info(app: &SwimMeetApp) -> AnyElement {
             })
             .collect();
         if !events.is_empty() {
-            col = col.child(table(&["Session", "Event", "Distance", "Stroke", "Gender"], events));
+            col = col.child(table(
+                &["Session", "Event", "Distance", "Stroke", "Gender"],
+                events,
+            ));
         }
     }
     col.into_any_element()
 }
 
 pub fn clubs(app: &SwimMeetApp) -> AnyElement {
-    let Some(meet) = app.meet() else { return no_meet() };
+    let Some(meet) = app.meet() else {
+        return no_meet();
+    };
     if meet.clubs.is_empty() {
         return empty("No clubs parsed.");
     }
@@ -184,7 +195,9 @@ pub fn clubs(app: &SwimMeetApp) -> AnyElement {
 }
 
 pub fn athletes(app: &SwimMeetApp) -> AnyElement {
-    let Some(meet) = app.meet() else { return no_meet() };
+    let Some(meet) = app.meet() else {
+        return no_meet();
+    };
     if meet.athletes.is_empty() {
         return empty("No athletes parsed.");
     }
@@ -206,7 +219,9 @@ pub fn athletes(app: &SwimMeetApp) -> AnyElement {
 }
 
 pub fn entries(app: &SwimMeetApp) -> AnyElement {
-    let Some(meet) = app.meet() else { return no_meet() };
+    let Some(meet) = app.meet() else {
+        return no_meet();
+    };
     if meet.entries.is_empty() {
         return empty("No entries parsed.");
     }
@@ -230,7 +245,9 @@ pub fn entries(app: &SwimMeetApp) -> AnyElement {
 }
 
 pub fn heats(app: &SwimMeetApp) -> AnyElement {
-    let Some(meet) = app.meet() else { return no_meet() };
+    let Some(meet) = app.meet() else {
+        return no_meet();
+    };
     let rows: Vec<Vec<String>> = meet
         .sessions
         .iter()
@@ -254,7 +271,9 @@ pub fn heats(app: &SwimMeetApp) -> AnyElement {
 }
 
 pub fn results(app: &SwimMeetApp) -> AnyElement {
-    let Some(meet) = app.meet() else { return no_meet() };
+    let Some(meet) = app.meet() else {
+        return no_meet();
+    };
     if meet.results.is_empty() {
         return empty("No results parsed.");
     }

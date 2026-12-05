@@ -10,8 +10,10 @@ use gpui_kit::{
 };
 use meet_core::model::Meet;
 
+use std::path::PathBuf;
+
 use crate::components::logo::Logo;
-use crate::import::{ImportOutcome, detect_codec};
+use crate::import::{ImportOptions, ImportOutcome, ParseAttempt, detect_codec, parse_safely};
 use crate::modules::{MODULES, ModuleId};
 use crate::theme;
 use crate::views;
@@ -31,6 +33,7 @@ pub struct SwimMeetApp {
     meet: Option<Meet>,
     import: Option<ImportOutcome>,
     import_busy: bool,
+    import_options: ImportOptions,
 }
 
 impl SwimMeetApp {
@@ -40,6 +43,7 @@ impl SwimMeetApp {
             meet: None,
             import: None,
             import_busy: false,
+            import_options: ImportOptions::default(),
         }
     }
 
@@ -56,13 +60,20 @@ impl SwimMeetApp {
         self.import_busy
     }
 
-    /// Kicks off the OS file picker, then reads + parses the chosen file off
-    /// the UI thread. Called from the Import module's button.
+    pub(crate) fn import_options(&self) -> &ImportOptions {
+        &self.import_options
+    }
+
+    pub(crate) fn import_options_mut(&mut self) -> &mut ImportOptions {
+        &mut self.import_options
+    }
+
+    /// Kicks off the OS file picker, then imports the chosen file.
+    /// Called from the Import module's button.
     pub(crate) fn start_import(&mut self, cx: &mut Context<Self>) {
         if self.import_busy {
             return;
         }
-        self.import_busy = true;
         // Request the dialog synchronously here in the click handler: we are on
         // the main thread and the app is properly borrowed, which is the only
         // context in which the macOS backend reliably raises the panel.
@@ -79,22 +90,49 @@ impl SwimMeetApp {
         cx.spawn(async move |this, cx| {
             let picked = rx.await.ok().and_then(std::result::Result::ok).flatten();
             eprintln!("[import] file picker returned: {}", picked.is_some());
-            let Some(path) = picked.and_then(|v| v.into_iter().next()) else {
-                let _ = this.update(cx, |app, cx| {
-                    app.import_busy = false;
-                    cx.notify();
-                });
-                return;
-            };
-            eprintln!("[import] chosen: {}", path.display());
+            if let Some(path) = picked.and_then(|v| v.into_iter().next()) {
+                eprintln!("[import] chosen: {}", path.display());
+                let _ = this.update(cx, |app, cx| app.import_file(path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Read + parse `path` off the UI thread with the current import options,
+    /// then store the outcome (and the meet, on success). Also called for
+    /// drag & drop. A panicking codec (WIP in meet-core) is reported as a
+    /// failure, never crashes the app.
+    pub(crate) fn import_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.import_busy {
+            return;
+        }
+        self.import_busy = true;
+        let options = self.import_options.to_parse_options();
+        cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_spawn(async move {
                     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
                     let size = bytes.len();
                     let codec = detect_codec(&path, &bytes)?;
-                    match codec.parse(&bytes, &meet_core::ParseOptions::default()) {
-                        Ok(report) => Ok(crate::import::ImportOutcome::from_report(path, size, report)),
-                        Err(err) => Ok((crate::import::ImportOutcome::from_error(path, size, err), None)),
+                    match parse_safely(codec, &bytes, &options) {
+                        ParseAttempt::Ok(report) => {
+                            Ok(ImportOutcome::from_report(path, size, codec.name(), report))
+                        }
+                        ParseAttempt::Failed(err) => Ok((
+                            ImportOutcome::from_error(path, size, codec.name(), err),
+                            None,
+                        )),
+                        ParseAttempt::Panicked => Ok((
+                            ImportOutcome::failed(
+                                path,
+                                codec.name(),
+                                format!(
+                                    "the {} parser is not implemented yet (panicked on this input)",
+                                    codec.name()
+                                ),
+                            ),
+                            None,
+                        )),
                     }
                 })
                 .await;
@@ -108,10 +146,7 @@ impl SwimMeetApp {
                         app.import = Some(outcome);
                     }
                     Err(msg) => {
-                        app.import = Some(crate::import::ImportOutcome::failed(
-                            std::path::PathBuf::new(),
-                            msg,
-                        ));
+                        app.import = Some(ImportOutcome::failed(PathBuf::new(), "-", msg));
                     }
                 }
                 cx.notify(); // async completion: repaint the window explicitly
@@ -199,11 +234,20 @@ impl Render for SwimMeetApp {
         };
 
         div()
+            .id("app-root")
             .size_full()
             .flex()
             .flex_row()
             .bg(rgb(theme::SURFACE))
             .text_color(rgb(theme::TEXT))
+            // Drag & drop a meet file anywhere onto the window to import it.
+            .on_drop(
+                cx.listener(|this, paths: &gpui_kit::ExternalPaths, _window, cx| {
+                    if let Some(path) = paths.paths().first().cloned() {
+                        this.import_file(path, cx);
+                    }
+                }),
+            )
             .child(self.render_sidebar(cx))
             .child(
                 div()

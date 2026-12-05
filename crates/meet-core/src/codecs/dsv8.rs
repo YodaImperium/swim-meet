@@ -24,7 +24,7 @@ use crate::diagnostics::{DiagnosticCollector, ParseError, Severity, Span};
 use crate::model::Gender::{self, Male};
 use crate::model::{
     Athlete, AthleteId, Club, ClubId, Course, Entry, EntryId, Event, EventId, Meet, Session,
-    Stroke, SwimTime,
+    Stroke, SwimTime, Timing,
 };
 
 /// The list type named by the mandatory `FORMAT:<list type>;<version>;` record.
@@ -53,6 +53,17 @@ impl Gender {
             b"M" => Some(Self::Male),
             b"W" => Some(Self::Female),
             b"X" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
+impl Timing {
+    fn from_bytes(raw: &[u8]) -> Option<Self> {
+        match raw {
+            b"AUTOMATISCH" => Some(Self::AUTOMATIC),
+            b"HANDZEIT" => Some(Self::MANUAL),
+            b"HALBAUTOMATISCH" => Some(Self::SEMIAUTOMATIC),
             _ => None,
         }
     }
@@ -92,7 +103,9 @@ impl Codec for Dsv8 {
             format_version: None,
             has_erzeuger: false,
             name: "".to_string(),
+            location: "".to_string(),
             sessions: Vec::new(),
+            timing: Timing::MANUAL,
             club_by_code: HashMap::new(),
             event_by_number: HashMap::new(),
             athlete_by_start_no: HashMap::new(),
@@ -116,6 +129,8 @@ struct Parser<'a> {
     format_version: Option<u32>,
     has_erzeuger: bool,
     name: String,
+    location: String,
+    timing: Timing,
     sessions: Vec<Session>,
     club_by_code: HashMap<String, ClubId>,
     event_by_number: HashMap<u16, EventId>,
@@ -340,9 +355,15 @@ impl<'a> Parser<'a> {
         let mut fields = Fields::new(body);
         let end = body_offset + body.len();
 
-        let has_all_three = self.require(&mut fields, body_offset, end, "Name").is_some()
-            && self.require(&mut fields, body_offset, end, "Version").is_some()
-            && self.require(&mut fields, body_offset, end, "E-Mail").is_some();
+        let has_all_three = self
+            .require(&mut fields, body_offset, end, "Name")
+            .is_some()
+            && self
+                .require(&mut fields, body_offset, end, "Version")
+                .is_some()
+            && self
+                .require(&mut fields, body_offset, end, "E-Mail")
+                .is_some();
         if has_all_three {
             self.has_erzeuger = true;
         } else {
@@ -430,10 +451,12 @@ impl<'a> Parser<'a> {
         let Some((rel, technik)) = self.require(&mut fields, body_offset, end, "Technik") else {
             return;
         };
-        let Some((rel, ausuebung)) = self.require(&mut fields, body_offset, end, "Ausuebung") else {
+        let Some((rel, ausuebung)) = self.require(&mut fields, body_offset, end, "Ausuebung")
+        else {
             return;
         };
-        let Some((rel, geschlecht)) = self.require(&mut fields, body_offset, end, "Geschlecht") else {
+        let Some((rel, geschlecht)) = self.require(&mut fields, body_offset, end, "Geschlecht")
+        else {
             return;
         };
         let _ = self.optional(&mut fields, "Qualifikations-WK");
@@ -521,7 +544,7 @@ impl<'a> Parser<'a> {
         let mut fields = Fields::new(body);
         let end = body_offset + body.len();
 
-        let Some((rel, nummer)) = self.require(&mut fields, body_offset, end, "Nummer") else {
+        let Some(nummer) = self.require_u32(&mut fields, body_offset, end, "Nummer") else {
             return;
         };
         let Some((rel, name)) = self.require(&mut fields, body_offset, end, "Name") else {
@@ -542,12 +565,12 @@ impl<'a> Parser<'a> {
         let Some((rel, dsv_id)) = self.require(&mut fields, body_offset, end, "DSV-ID") else {
             return;
         };
-        let Some(start_no) =
-            self.require_u32(&mut fields, body_offset, end, "Veranstaltungs-ID")
+        let Some(start_no) = self.require_u32(&mut fields, body_offset, end, "Veranstaltungs-ID")
         else {
             return;
         };
-        let Some((rel, geschlecht)) = self.require(&mut fields, body_offset, end, "Geschlecht") else {
+        let Some((rel, geschlecht)) = self.require(&mut fields, body_offset, end, "Geschlecht")
+        else {
             return;
         };
         let Some(birth_year) = self.require_u16(&mut fields, body_offset, end, "Jahrgang") else {
@@ -587,9 +610,12 @@ impl<'a> Parser<'a> {
         let mut fields = Fields::new(body);
         let end = body_offset + body.len();
 
-        let Some(start_no) =
-            self.require_u32(&mut fields, body_offset, end, "Veranstaltungs-ID des Schwimmers")
-        else {
+        let Some(start_no) = self.require_u32(
+            &mut fields,
+            body_offset,
+            end,
+            "Veranstaltungs-ID des Schwimmers",
+        ) else {
             return;
         };
         let Some(event_no) = self.require_u16(&mut fields, body_offset, end, "Wettkampfnummer")
@@ -633,9 +659,10 @@ impl<'a> Parser<'a> {
             return Err(ParseError { diagnostics });
         }
         let meet = Meet {
-            name: self.name,          // until a VERANSTALTUNG handler lands
+            name: self.name, // until a VERANSTALTUNG handler lands
+            location: self.location,
             course: Course::Short25m, // until the course is parsed
-
+            timing: self.timing,
             clubs: self.clubs,
             athletes: self.athletes,
             sessions: self.sessions,

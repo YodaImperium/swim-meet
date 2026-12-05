@@ -10,9 +10,20 @@ pub struct AthleteId(pub u32);
 #[derive(Debug, Clone, Copy)]
 pub struct ClubId(pub u32);
 
+#[derive(Debug, Clone, Copy)]
+pub struct CoachId(pub u32);
+
+#[derive(Debug, Clone, Copy)]
+pub struct OfficialId(pub u32);
+
+#[derive(Debug, Clone, Copy)]
+pub struct RelayId(pub u32);
+
 pub struct Meet {
     pub name: String,
+    pub location: String,
     pub course: Course,
+    pub timing: Timing,
     pub clubs: Vec<Club>,
     pub athletes: Vec<Athlete>,
     pub sessions: Vec<Session>,
@@ -81,6 +92,28 @@ pub enum ResultStatus {
     Dnf,
 }
 
+pub struct Coach {
+    pub coach_id: CoachId,
+    pub external_no: u32,
+    pub first_name: String,
+    pub last_name: String,
+    pub gender: Option<Gender>,
+}
+
+pub struct Official {
+    pub official_id: OfficialId,
+    pub external_no: u32,
+    pub first_name: String,
+    pub last_name: String,
+    pub gender: Option<Gender>,
+}
+
+pub struct Relay {
+    pub id: RelayId,
+    pub team_number: u32,
+    pub external_id: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwimTime {
     pub millis: u32,
@@ -89,6 +122,12 @@ pub struct SwimTime {
 pub enum Course {
     Short25m,
     M50,
+}
+
+pub enum Timing {
+    MANUAL,
+    AUTOMATIC,
+    SEMIAUTOMATIC,
 }
 
 pub enum Gender {

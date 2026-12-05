@@ -18,10 +18,12 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode> {
     let mut strict = false;
+    let mut verbose = false;
     let mut path: Option<PathBuf> = None;
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--strict" => strict = true,
+            "-v" | "--verbose" => verbose = true,
             "-h" | "--help" => {
                 usage();
                 return Ok(ExitCode::SUCCESS);
@@ -44,7 +46,7 @@ fn run() -> Result<ExitCode> {
 
     match codec.parse(&bytes, &options) {
         Ok(report) => {
-            print_report(&path, &bytes, &report);
+            print_report(&path, &bytes, &report, verbose);
             let has_errors = report
                 .diagnostics
                 .iter()
@@ -54,7 +56,10 @@ fn run() -> Result<ExitCode> {
         Err(err) => {
             eprintln!("parse failed: {err}");
             for d in &err.diagnostics {
-                eprintln!("  {d}");
+                eprintln!(
+                    "  {} {} at {}:{}: {}",
+                    d.severity, d.code, d.line, d.column, d.message
+                );
             }
             Ok(ExitCode::from(1))
         }
@@ -62,8 +67,9 @@ fn run() -> Result<ExitCode> {
 }
 
 fn usage() {
-    eprintln!("usage: meet-cli [--strict] <file.dsv>");
-    eprintln!("  parses a DSV meet file, prints a summary and diagnostics with source lines");
+    eprintln!("usage: meet-cli [--strict] [-v|--verbose] <file.dsv>");
+    eprintln!("  parses a DSV meet file, prints a summary and one line per diagnostic");
+    eprintln!("  -v additionally prints the offending source line under each diagnostic");
     eprintln!("  exit codes: 0 = ok, 1 = parse errors, 2 = usage/io error");
 }
 
@@ -86,7 +92,7 @@ fn detect_codec(path: &Path, bytes: &[u8]) -> Result<&'static dyn Codec> {
     );
 }
 
-fn print_report(path: &Path, bytes: &[u8], report: &ParseReport) {
+fn print_report(path: &Path, bytes: &[u8], report: &ParseReport, verbose: bool) {
     let meet = &report.meet;
     println!("file:   {}", path.display());
     println!(
@@ -125,10 +131,15 @@ fn print_report(path: &Path, bytes: &[u8], report: &ParseReport) {
     let lines: Vec<&[u8]> = bytes.split(|&b| b == b'\n').collect();
     const MAX_SHOWN: usize = 20;
     for d in report.diagnostics.iter().take(MAX_SHOWN) {
-        println!("{d}");
-        if let Some(raw) = lines.get(d.line.saturating_sub(1)) {
-            let text = String::from_utf8_lossy(raw);
-            println!("    {} | {}", d.line, text.trim_end_matches('\r'));
+        println!(
+            "{} {} at {}:{}: {}",
+            d.severity, d.code, d.line, d.column, d.message
+        );
+        if verbose {
+            if let Some(raw) = lines.get(d.line.saturating_sub(1)) {
+                let text = String::from_utf8_lossy(raw);
+                println!("    {} | {}", d.line, text.trim_end_matches('\r'));
+            }
         }
     }
     if report.diagnostics.len() > MAX_SHOWN {

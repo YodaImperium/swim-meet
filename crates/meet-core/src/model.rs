@@ -31,11 +31,14 @@ pub struct Club {
     pub code: String,
     pub name: String,
     pub nation: [u8; 3],
+    pub parent: String,
+    pub billing: Option<String>,
 }
 
 pub struct Athlete {
     pub id: AthleteId,
     pub club_id: ClubId,
+    pub start_no: u32,
     pub first_name: String,
     pub last_name: String,
     pub birth_year: u16,
@@ -91,6 +94,7 @@ pub enum Course {
 pub enum Gender {
     Female,
     Male,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +109,8 @@ pub enum Stroke {
     Breast,
     Fly,
     Freestyle,
+    IM,
+    Special,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,94 +1,137 @@
-use anyhow::Result;
-use meet_core::model::{
-    Athlete, AthleteId, Club, ClubId, Course, Entry, EntryId, Event, EventId, Gender, Meet,
-    ResultRecord, ResultStatus, Session, Stroke, SwimTime,
-};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-fn main() -> Result<()> {
-    let mut meet = build_sample_meet();
+use anyhow::{Context, Result, bail};
+use meet_core::codecs::dsv8::Dsv8;
+use meet_core::codecs::{Codec, ParseOptions, ParseReport};
+use meet_core::diagnostics::Severity;
 
-    println!("Meet: {}", meet.name);
-    println!("Clubs: {}", meet.clubs.len());
-    println!("Athletes: {}", meet.athletes.len());
-    println!("Sessions: {}", meet.sessions.len());
-    println!("Entries: {}", meet.entries.len());
-    println!("Results: {}", meet.results.len());
-
-    // Quick sanity check on indexing into arenas by typed ID
-    if let Some(first_entry) = meet.entries.first() {
-        let athlete = &meet.athletes[first_entry.athlete_id.0 as usize];
-        let club = &meet.clubs[athlete.club_id.0 as usize];
-        println!(
-            "First entry: {} {} ({}) -> seed {:?}",
-            athlete.first_name, athlete.last_name, club.code, first_entry.seed_time
-        );
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::from(2)
+        }
     }
-
-    // If your model types derive `Debug`, you can also dump the full structure:
-    // println!("{meet:#?}");
-
-    Ok(())
 }
 
-fn build_sample_meet() -> Meet {
-    let club_id = ClubId(0);
-    let athlete_id = AthleteId(0);
-    let event_id = EventId(0);
-    let entry_id = EntryId(0);
-
-    let club = Club {
-        id: club_id,
-        code: "BER".to_string(),
-        name: "Berliner Schwimmteam".to_string(),
-        nation: *b"GER",
+fn run() -> Result<ExitCode> {
+    let mut strict = false;
+    let mut path: Option<PathBuf> = None;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--strict" => strict = true,
+            "-h" | "--help" => {
+                usage();
+                return Ok(ExitCode::SUCCESS);
+            }
+            _ if path.is_none() => path = Some(PathBuf::from(arg)),
+            _ => bail!("unexpected argument {arg:?}"),
+        }
+    }
+    let Some(path) = path else {
+        usage();
+        bail!("missing file path");
     };
 
-    let athlete = Athlete {
-        id: athlete_id,
-        club_id,
-        first_name: "Lukas".to_string(),
-        last_name: "Weber".to_string(),
-        birth_year: 2008,
-        gender: Gender::Male,
+    let bytes = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let codec = detect_codec(&path, &bytes)?;
+    let options = ParseOptions {
+        strict,
+        ..Default::default()
     };
 
-    let event = Event {
-        id: event_id,
-        number: 1,
-        distance_m: 100,
-        stroke: Stroke::Freestyle,
-        gender: Gender::Male,
-        heats: vec![],
-    };
+    match codec.parse(&bytes, &options) {
+        Ok(report) => {
+            print_report(&path, &bytes, &report);
+            let has_errors = report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error);
+            Ok(ExitCode::from(u8::from(has_errors)))
+        }
+        Err(err) => {
+            eprintln!("parse failed: {err}");
+            for d in &err.diagnostics {
+                eprintln!("  {d}");
+            }
+            Ok(ExitCode::from(1))
+        }
+    }
+}
 
-    let session = Session {
-        number: 1,
-        date: chrono::NaiveDate::from_ymd_opt(2026, 11, 14).expect("valid date"),
-        events: vec![event],
-    };
+fn usage() {
+    eprintln!("usage: meet-cli [--strict] <file.dsv>");
+    eprintln!("  parses a DSV meet file, prints a summary and diagnostics with source lines");
+    eprintln!("  exit codes: 0 = ok, 1 = parse errors, 2 = usage/io error");
+}
 
-    let entry = Entry {
-        id: entry_id,
-        event_id,
-        athlete_id,
-        seed_time: SwimTime { millis: 54_320 }, // 54.32s
-        heat_lane: Some((1, 4)),
-    };
+fn detect_codec(path: &Path, bytes: &[u8]) -> Result<&'static dyn Codec> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let first_line = bytes
+        .split(|&b| b == b'\n')
+        .find(|l| !l.trim_ascii().is_empty())
+        .unwrap_or(&[]);
+    if matches!(ext.as_str(), "dsv" | "dsv7" | "dsv8") || first_line.starts_with(b"FORMAT:") {
+        return Ok(&Dsv8);
+    }
+    bail!(
+        "unrecognized format (extension .{ext}, first line starts with {:?}); only DSV is supported for now",
+        String::from_utf8_lossy(&first_line[..first_line.len().min(40)])
+    );
+}
 
-    let result = ResultRecord {
-        entry_id,
-        status: ResultStatus::Official,
-        final_time: Some(SwimTime { millis: 53_890 }), // 53.89s
-        splits: vec![],
-    };
+fn print_report(path: &Path, bytes: &[u8], report: &ParseReport) {
+    let meet = &report.meet;
+    println!("file:   {}", path.display());
+    println!(
+        "meet:   {}",
+        if meet.name.is_empty() {
+            "(name not parsed yet)".to_string()
+        } else {
+            meet.name.clone()
+        }
+    );
+    println!(
+        "counts: {} clubs, {} athletes, {} sessions, {} entries, {} results",
+        meet.clubs.len(),
+        meet.athletes.len(),
+        meet.sessions.len(),
+        meet.entries.len(),
+        meet.results.len()
+    );
+    for club in &meet.clubs {
+        let nation = std::str::from_utf8(&club.nation).unwrap_or("???");
+        println!("  club {} ({}): {}", club.code, nation, club.name);
+    }
 
-    Meet {
-        name: "Herbst-Pokal Berlin".to_string(),
-        course: Course::Short25m,
-        clubs: vec![club],
-        athletes: vec![athlete],
-        sessions: vec![session],
-        entries: vec![entry],
-        results: vec![result],
+    let errors = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .count();
+    let warnings = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Warning)
+        .count();
+    println!("diagnostics: {errors} error(s), {warnings} warning(s)");
+
+    let lines: Vec<&[u8]> = bytes.split(|&b| b == b'\n').collect();
+    const MAX_SHOWN: usize = 20;
+    for d in report.diagnostics.iter().take(MAX_SHOWN) {
+        println!("{d}");
+        if let Some(raw) = lines.get(d.line.saturating_sub(1)) {
+            let text = String::from_utf8_lossy(raw);
+            println!("    {} | {}", d.line, text.trim_end_matches('\r'));
+        }
+    }
+    if report.diagnostics.len() > MAX_SHOWN {
+        println!("    ... and {} more", report.diagnostics.len() - MAX_SHOWN);
     }
 }

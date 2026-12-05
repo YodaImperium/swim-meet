@@ -1,7 +1,11 @@
 use gpui_kit::{
     AnyElement, Context, Window,
     component::{
+        IndexPath,
+        input::{InputEvent, InputState},
         label::Label,
+        searchable_list::SearchableVec,
+        select::{SelectEvent, SelectState},
         sidebar::{Sidebar, SidebarMenu, SidebarMenuItem},
     },
     div,
@@ -15,6 +19,7 @@ use std::path::PathBuf;
 use crate::components::logo::Logo;
 use crate::import::{ImportOptions, ImportOutcome, ParseAttempt, detect_codec, parse_safely};
 use crate::modules::{MODULES, ModuleId};
+use crate::state::UiState;
 use crate::theme;
 use crate::views;
 
@@ -26,30 +31,107 @@ enum Screen {
 }
 
 /// Root view of the app: a sidebar with the module list on the left and the
-/// current module's view on the right. Owns the loaded meet (filled in by
-/// the Import module once the codecs land).
+/// current module's view on the right. Owns the loaded meet, the Import
+/// module's state, and the shared UI state (selections, search, settings).
 pub struct SwimMeetApp {
     screen: Screen,
     meet: Option<Meet>,
     import: Option<ImportOutcome>,
     import_busy: bool,
     import_options: ImportOptions,
+    ui: UiState,
 }
 
 impl SwimMeetApp {
-    pub fn new() -> Self {
-        Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let athlete_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search athletes..."));
+        let lane_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "4".to_string(),
+                    "5".to_string(),
+                    "6".to_string(),
+                    "7".to_string(),
+                    "8".to_string(),
+                    "9".to_string(),
+                    "10".to_string(),
+                ]),
+                Some(IndexPath::new(4)), // "8"
+                window,
+                cx,
+            )
+        });
+        let course_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["25 m".to_string(), "50 m".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+
+        let mut app = Self {
             screen: Screen::Home,
             meet: None,
             import: None,
             import_busy: false,
             import_options: ImportOptions::default(),
-        }
+            ui: UiState::new(),
+        };
+        app.ui.athlete_search = Some(athlete_search.clone());
+        app.ui.lane_select = Some(lane_select.clone());
+        app.ui.course_select = Some(course_select.clone());
+
+        cx.subscribe(&athlete_search, |this, state, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.ui.search_text = state.read(cx).value().to_string();
+            }
+        })
+        .detach();
+        cx.subscribe(
+            &lane_select,
+            |this, _state, event: &SelectEvent<SearchableVec<String>>, _cx| {
+                if let SelectEvent::Confirm(Some(value)) = event
+                    && let Ok(n) = value.parse::<u8>()
+                {
+                    this.ui.settings.lane_count = n;
+                }
+            },
+        )
+        .detach();
+        cx.subscribe(
+            &course_select,
+            |this, _state, event: &SelectEvent<SearchableVec<String>>, _cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.ui.settings.default_course_25m = value == "25 m";
+                }
+            },
+        )
+        .detach();
+
+        app
     }
 
     /// Called by the Import module once a file has been parsed successfully.
     pub fn load_meet(&mut self, meet: Meet) {
         self.meet = Some(meet);
+    }
+
+    pub(crate) fn meet(&self) -> Option<&Meet> {
+        self.meet.as_ref()
+    }
+
+    pub(crate) fn meet_mut(&mut self) -> Option<&mut Meet> {
+        self.meet.as_mut()
+    }
+
+    pub(crate) fn ui(&self) -> &UiState {
+        &self.ui
+    }
+
+    pub(crate) fn ui_mut(&mut self) -> &mut UiState {
+        &mut self.ui
     }
 
     pub(crate) fn import_outcome(&self) -> Option<&ImportOutcome> {
@@ -163,10 +245,6 @@ impl SwimMeetApp {
         self.screen = Screen::Home;
     }
 
-    pub(crate) fn meet(&self) -> Option<&Meet> {
-        self.meet.as_ref()
-    }
-
     /// One-line summary shown on the home screen.
     pub(crate) fn meet_summary(&self) -> Option<String> {
         self.meet.as_ref().map(|meet| {
@@ -219,12 +297,6 @@ impl SwimMeetApp {
     }
 }
 
-impl Default for SwimMeetApp {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Render for SwimMeetApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.screen;
@@ -254,6 +326,7 @@ impl Render for SwimMeetApp {
                     .id("content")
                     .flex_1()
                     .h_full()
+                    .min_w_0()
                     .overflow_y_scroll()
                     .child(content),
             )

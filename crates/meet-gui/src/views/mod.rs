@@ -1,15 +1,24 @@
-//! One render function per screen. Module views are placeholders until
-//! their functionality is implemented; `Meet` already reads from meet-core.
+//! One render function per screen. The home screen shows the module cards;
+//! each module screen lives in its own file under `views/`.
+
+pub mod browse;
+pub mod common;
+pub mod events;
+pub mod meet;
+pub mod reports;
+pub mod settings;
 
 use gpui_kit::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
 
 use crate::app::SwimMeetApp;
 use crate::components::banner::Banner;
+use crate::components::kit;
 use crate::components::logo::Logo;
 use crate::modules::{MODULES, ModuleId, ModuleInfo};
 use crate::theme;
 
-/// The home screen: banner plus a card per module.
+/// The home screen: banner, meet summary (stat chips when a meet is loaded),
+/// and a card per module.
 pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
     let subtitle = match app.meet_summary() {
         Some(summary) => summary,
@@ -26,14 +35,14 @@ pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
             .flex()
             .flex_col()
             .justify_between()
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::SURFACE_2))
             .border_1()
             .border_color(rgb(theme::BORDER))
             .rounded_lg()
             .cursor_pointer()
             .hover(|style| {
                 style
-                    .bg(rgb(theme::BORDER))
+                    .bg(rgb(theme::SURFACE_3))
                     .border_color(rgb(theme::ACCENT_A))
             })
             .on_click(cx.listener(move |this, _event, _window, _cx| {
@@ -53,6 +62,20 @@ pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
             )
     });
 
+    let stats: Option<AnyElement> = app.meet().map(|meet| {
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_3()
+            .child(kit::stat_chip("Clubs", meet.clubs.len().to_string()))
+            .child(kit::stat_chip("Athletes", meet.athletes.len().to_string()))
+            .child(kit::stat_chip("Sessions", meet.sessions.len().to_string()))
+            .child(kit::stat_chip("Entries", meet.entries.len().to_string()))
+            .child(kit::stat_chip("Results", meet.results.len().to_string()))
+            .into_any_element()
+    });
+
     div()
         .size_full()
         .flex()
@@ -70,33 +93,27 @@ pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
                         .text_color(rgb(theme::MUTED))
                         .child(subtitle),
                 )
+                .when_some(stats, ParentElement::child)
                 .child(div().h(px(8.0)))
                 .child(div().flex().flex_wrap().gap_4().children(cards)),
         )
         .into_any_element()
 }
 
-/// A module screen: title header plus the module's body. Data modules render
-/// live from the parsed `Meet`; only Reports/Settings are still placeholders.
+/// A module screen: logo + title header, then the module's body.
 pub fn module(id: ModuleId, app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
     let info = ModuleInfo::get(id);
 
     let body: AnyElement = match id {
         ModuleId::Import => crate::import::view(app, cx).into_any_element(),
-        ModuleId::MeetInfo => crate::inspect::meet_info(app),
-        ModuleId::Clubs => crate::inspect::clubs(app),
-        ModuleId::Athletes => crate::inspect::athletes(app),
-        ModuleId::Entries => crate::inspect::entries(app),
-        ModuleId::Heats => crate::inspect::heats(app),
-        ModuleId::Results => crate::inspect::results(app),
-        _ => div()
-            .text_sm()
-            .text_color(rgb(theme::MUTED))
-            .child(format!(
-                "{} — placeholder, not implemented yet.",
-                info.description
-            ))
-            .into_any_element(),
+        ModuleId::MeetInfo => meet::view(app).into_any_element(),
+        ModuleId::Clubs => browse::clubs(app, cx),
+        ModuleId::Athletes => browse::athletes(app, cx),
+        ModuleId::Entries => events::entries(app, cx),
+        ModuleId::Heats => events::heats(app, cx),
+        ModuleId::Results => events::results(app, cx),
+        ModuleId::Reports => reports::view(app, cx),
+        ModuleId::Settings => settings::view(app, cx),
     };
 
     div()
@@ -119,8 +136,15 @@ pub fn module(id: ModuleId, app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) ->
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(info.title),
+                )
+                .child(
+                    div()
+                        .ml_auto()
+                        .text_sm()
+                        .text_color(rgb(theme::MUTED))
+                        .child(info.description),
                 ),
         )
-        .child(div().flex_1().p_6().child(body))
+        .child(div().flex_1().p_6().min_h_0().child(body))
         .into_any_element()
 }

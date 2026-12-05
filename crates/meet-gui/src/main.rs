@@ -5,8 +5,9 @@ mod app;
 mod branding;
 mod components;
 mod import;
-mod inspect;
+mod logic;
 mod modules;
+mod state;
 mod theme;
 mod views;
 
@@ -37,7 +38,7 @@ fn main() {
                 ..Default::default()
             },
             cx,
-            |_, cx| cx.new(|_| SwimMeetApp::new()),
+            |window, cx| cx.new(|cx| SwimMeetApp::new(window, cx)),
         )
         .expect("failed to open window");
         // Bring the app (and any panels it opens, e.g. the file picker) to the

@@ -9,6 +9,10 @@ pub const ACCENT_A: u32 = 0x89_b4_fa;
 pub const ACCENT_B: u32 = 0xcb_a6_f7;
 
 pub const SURFACE: u32 = 0x1e_1e_2e;
+/// Card / panel background, one step lighter than the app surface.
+pub const SURFACE_2: u32 = 0x25_26_38;
+/// Row hover background.
+pub const SURFACE_3: u32 = 0x2e_2f_45;
 pub const BORDER: u32 = 0x31_32_44;
 pub const TEXT: u32 = 0xcd_d6_f4;
 pub const MUTED: u32 = 0x7f_84_9c;

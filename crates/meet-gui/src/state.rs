@@ -1,5 +1,5 @@
-//! UI state shared across module screens: row selections, the athlete search
-//! field, the settings selects, and the persisted-in-memory app settings.
+//! UI state shared across module screens: row selections, search/draft text,
+//! the settings selects, and the persisted-in-memory app settings.
 
 use gpui_kit::Entity;
 use gpui_kit::component::input::InputState;
@@ -29,8 +29,19 @@ impl Default for AppSettings {
 
 pub type LaneSelectState = SelectState<SearchableVec<String>>;
 pub type CourseSelectState = SelectState<SearchableVec<String>>;
+pub type StatusSelectState = SelectState<SearchableVec<String>>;
 
-/// Transient UI state (selections, search text, widget entities).
+/// Status of the result-entry draft in the Results screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DraftStatus {
+    #[default]
+    Official,
+    Dq,
+    Dns,
+    Dnf,
+}
+
+/// Transient UI state (selections, texts, widget entities).
 pub struct UiState {
     pub selected_club: Option<u32>,
     pub selected_athlete: Option<u32>,
@@ -38,9 +49,17 @@ pub struct UiState {
     pub selected_entry: Option<u32>,
     pub selected_report: Option<crate::views::reports::ReportKind>,
     pub search_text: String,
+    /// Draft of the result form (Results screen).
+    pub draft_time: String,
+    pub draft_dq_code: String,
+    pub draft_status: DraftStatus,
+    pub draft_error: Option<String>,
     pub athlete_search: Option<Entity<InputState>>,
     pub lane_select: Option<Entity<LaneSelectState>>,
     pub course_select: Option<Entity<CourseSelectState>>,
+    pub result_time_input: Option<Entity<InputState>>,
+    pub dq_code_input: Option<Entity<InputState>>,
+    pub result_status_select: Option<Entity<StatusSelectState>>,
     pub settings: AppSettings,
 }
 
@@ -53,9 +72,16 @@ impl UiState {
             selected_entry: None,
             selected_report: None,
             search_text: String::new(),
+            draft_time: String::new(),
+            draft_dq_code: String::new(),
+            draft_status: DraftStatus::default(),
+            draft_error: None,
             athlete_search: None,
             lane_select: None,
             course_select: None,
+            result_time_input: None,
+            dq_code_input: None,
+            result_status_select: None,
             settings: AppSettings::default(),
         }
     }

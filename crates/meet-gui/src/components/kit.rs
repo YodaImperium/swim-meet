@@ -17,7 +17,7 @@ pub fn card() -> Div {
         .border_1()
         .border_color(rgb(theme::BORDER))
         .rounded_lg()
-        .p_4()
+        .p_5()
 }
 
 /// A horizontal toolbar row.
@@ -26,8 +26,8 @@ pub fn toolbar() -> Div {
         .flex()
         .flex_row()
         .items_center()
-        .gap_2()
-        .pb_3()
+        .gap_3()
+        .pb_4()
         .border_b_1()
         .border_color(rgb(theme::BORDER))
 }
@@ -38,6 +38,7 @@ pub fn section_label(text: impl Into<String>) -> Div {
         .text_xs()
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(rgb(theme::MUTED))
+        .pb_1()
         .child(text.into())
 }
 
@@ -47,7 +48,7 @@ pub fn stat_chip(label: &'static str, value: impl Into<String>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_1()
-        .p_3()
+        .p_4()
         .min_w(px(110.0))
         .bg(rgb(theme::SURFACE_2))
         .border_1()
@@ -128,12 +129,14 @@ pub fn data_table(
     let header = div()
         .flex()
         .flex_row()
-        .pb_1()
+        .pb_2()
+        .mb_1()
         .border_b_1()
         .border_color(rgb(theme::BORDER))
         .children(columns.iter().map(|c| {
             div()
                 .w(px(c.width))
+                .pr_2()
                 .text_xs()
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::MUTED))
@@ -144,17 +147,26 @@ pub fn data_table(
         .flex()
         .flex_col()
         .children(rows.into_iter().enumerate().map(|(idx, cells)| {
-            let mut row =
-                div()
-                    .id((id, idx))
-                    .flex()
-                    .flex_row()
-                    .py_1()
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::SURFACE_3)))
-                    .children(cells.into_iter().zip(columns.iter()).map(|(cell, c)| {
-                        div().w(px(c.width)).text_sm().overflow_hidden().child(cell)
-                    }));
+            let mut row = div()
+                .id((id, idx))
+                .flex()
+                .flex_row()
+                .py_2()
+                .px_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::SURFACE_3)))
+                .children(cells.into_iter().zip(columns.iter()).map(|(cell, c)| {
+                    div()
+                        .w(px(c.width))
+                        .pr_2()
+                        .text_sm()
+                        .overflow_hidden()
+                        .child(cell)
+                }));
+            if idx % 2 == 1 {
+                row = row.bg(rgb(theme::SURFACE_2).alpha(0.55));
+            }
             if selected == Some(idx) {
                 row = row.bg(rgb(theme::ACCENT_A).alpha(0.16));
             }

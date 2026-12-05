@@ -1,9 +1,12 @@
 //! Pure, headless-testable logic on top of meet-core's model: seeding,
 //! ranking, report text generation, and display formatting. No gpui here.
 
+pub mod entries;
 pub mod ranking;
 pub mod reports;
+pub mod results;
 pub mod seeding;
+pub mod times;
 
 use meet_core::model::{Course, Gender, Stroke, SwimTime};
 

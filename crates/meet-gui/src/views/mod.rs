@@ -58,6 +58,7 @@ pub fn home(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
                 div()
                     .text_sm()
                     .text_color(rgb(theme::MUTED))
+                    .overflow_hidden()
                     .child(module.description),
             )
     });
@@ -135,11 +136,15 @@ pub fn module(id: ModuleId, app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) ->
                     div()
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
+                        .min_w_0()
+                        .overflow_hidden()
                         .child(info.title),
                 )
                 .child(
                     div()
                         .ml_auto()
+                        .pl_4()
+                        .flex_shrink_0()
                         .text_sm()
                         .text_color(rgb(theme::MUTED))
                         .child(info.description),

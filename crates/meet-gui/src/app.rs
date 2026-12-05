@@ -18,10 +18,13 @@ use std::path::PathBuf;
 
 use crate::components::logo::Logo;
 use crate::import::{ImportOptions, ImportOutcome, ParseAttempt, detect_codec, parse_safely};
+use crate::logic::seeding;
 use crate::modules::{MODULES, ModuleId};
-use crate::state::UiState;
+use crate::state::{DraftStatus, UiState};
 use crate::theme;
 use crate::views;
+
+gpui_kit::actions!(swimmeet, [OpenFile, GoHome, SeedHeats]);
 
 /// Which screen the content area is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +47,26 @@ pub struct SwimMeetApp {
 
 impl SwimMeetApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut app = Self {
+            screen: Screen::Home,
+            meet: None,
+            import: None,
+            import_busy: false,
+            import_options: ImportOptions::default(),
+            ui: UiState::new(),
+        };
+        cx.bind_keys(vec![
+            gpui_kit::KeyBinding::new("ctrl-o", OpenFile, None),
+            gpui_kit::KeyBinding::new("ctrl-shift-h", GoHome, None),
+            gpui_kit::KeyBinding::new("f5", SeedHeats, None),
+        ]);
+        app.init_widgets(window, cx);
+        app
+    }
+
+    /// Create the text inputs / selects owned by the app and subscribe them to
+    /// the UI state (search text, result draft, settings).
+    fn init_widgets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let athlete_search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search athletes..."));
         let lane_select = cx.new(|cx| {
@@ -70,18 +93,28 @@ impl SwimMeetApp {
                 cx,
             )
         });
+        let result_time_input = cx.new(|cx| InputState::new(window, cx).placeholder("1:23,45"));
+        let dq_code_input = cx.new(|cx| InputState::new(window, cx).placeholder("DQ code"));
+        let result_status_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "OK".to_string(),
+                    "DQ".to_string(),
+                    "DNS".to_string(),
+                    "DNF".to_string(),
+                ]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
 
-        let mut app = Self {
-            screen: Screen::Home,
-            meet: None,
-            import: None,
-            import_busy: false,
-            import_options: ImportOptions::default(),
-            ui: UiState::new(),
-        };
-        app.ui.athlete_search = Some(athlete_search.clone());
-        app.ui.lane_select = Some(lane_select.clone());
-        app.ui.course_select = Some(course_select.clone());
+        self.ui.athlete_search = Some(athlete_search.clone());
+        self.ui.lane_select = Some(lane_select.clone());
+        self.ui.course_select = Some(course_select.clone());
+        self.ui.result_time_input = Some(result_time_input.clone());
+        self.ui.dq_code_input = Some(dq_code_input.clone());
+        self.ui.result_status_select = Some(result_status_select.clone());
 
         cx.subscribe(&athlete_search, |this, state, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
@@ -109,8 +142,42 @@ impl SwimMeetApp {
             },
         )
         .detach();
+        cx.subscribe(&result_time_input, |this, state, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.ui.draft_time = state.read(cx).value().to_string();
+                this.ui.draft_error = None;
+            }
+        })
+        .detach();
+        cx.subscribe(&dq_code_input, |this, state, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.ui.draft_dq_code = state.read(cx).value().to_string();
+            }
+        })
+        .detach();
+        cx.subscribe(
+            &result_status_select,
+            |this, _state, event: &SelectEvent<SearchableVec<String>>, _cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.ui.draft_status = match value.as_str() {
+                        "DQ" => DraftStatus::Dq,
+                        "DNS" => DraftStatus::Dns,
+                        "DNF" => DraftStatus::Dnf,
+                        _ => DraftStatus::Official,
+                    };
+                }
+            },
+        )
+        .detach();
+    }
 
-        app
+    /// Seed the currently selected event with the configured lane count.
+    pub(crate) fn seed_selected_event(&mut self) {
+        let ev = self.ui.selected_event;
+        let lanes = self.ui.settings.lane_count as usize;
+        if let (Some(ev), Some(meet)) = (ev, self.meet_mut()) {
+            seeding::seed_event(meet, ev, lanes);
+        }
     }
 
     /// Called by the Import module once a file has been parsed successfully.
@@ -320,6 +387,12 @@ impl Render for SwimMeetApp {
                     }
                 }),
             )
+            .on_action(cx.listener(|this, _: &OpenFile, _window, cx| this.start_import(cx)))
+            .on_action(cx.listener(|this, _: &GoHome, _window, _cx| this.go_home()))
+            .on_action(cx.listener(|this, _: &SeedHeats, _window, cx| {
+                this.seed_selected_event();
+                cx.notify();
+            }))
             .child(self.render_sidebar(cx))
             .child(
                 div()

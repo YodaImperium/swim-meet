@@ -78,9 +78,9 @@ pub fn view(app: &SwimMeetApp, cx: &mut Context<SwimMeetApp>) -> AnyElement {
                     resizable_panel()
                         .size(px(300.0))
                         .size_range(px(240.0)..px(460.0))
-                        .child(left),
+                        .child(div().size_full().min_h_0().p_4().child(left)),
                 )
-                .child(resizable_panel().child(right)),
+                .child(resizable_panel().child(div().size_full().min_h_0().p_4().child(right))),
         )
         .into_any_element()
 }

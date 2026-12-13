@@ -27,7 +27,7 @@ enum Screen {
 /// the Import module once the codecs land).
 pub struct SwimMeetApp {
     screen: Screen,
-    meet: Option<Meet>,
+    meet: Option<Meet<'static>>,
 }
 
 impl SwimMeetApp {
@@ -40,7 +40,7 @@ impl SwimMeetApp {
 
     /// Called by the Import module once a file has been parsed successfully.
     #[allow(dead_code)] // wired up when the Import module lands
-    pub fn load_meet(&mut self, meet: Meet) {
+    pub fn load_meet(&mut self, meet: Meet<'static>) {
         self.meet = Some(meet);
         self.screen = Screen::Home;
     }
@@ -53,7 +53,7 @@ impl SwimMeetApp {
         self.screen = Screen::Home;
     }
 
-    pub(crate) fn meet(&self) -> Option<&Meet> {
+    pub(crate) fn meet(&self) -> Option<&Meet<'static>> {
         self.meet.as_ref()
     }
 

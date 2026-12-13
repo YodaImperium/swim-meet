@@ -123,12 +123,14 @@ pub fn module(id: ModuleId, app: &SwimMeetApp, _cx: &mut Context<SwimMeetApp>) -
 fn meet_overview(app: &SwimMeetApp) -> impl gpui_kit::IntoElement {
     let rows: Vec<(String, String)> = match app.meet() {
         Some(meet) => vec![
-            ("Name".to_string(), meet.name.clone()),
+            ("Name".to_string(), meet.name.to_string()),
             (
                 "Course".to_string(),
                 match meet.course {
                     Course::Short25m => "25 m".to_string(),
                     Course::M50 => "50 m".to_string(),
+                    Course::Other(m) => format!("{m} m"),
+                    Course::OpenWater => "Freiwasser".to_string(),
                 },
             ),
             ("Clubs".to_string(), meet.clubs.len().to_string()),

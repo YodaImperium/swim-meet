@@ -2,8 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
+use meet_core::codecs::common::decode_input;
 use meet_core::codecs::dsv8::Dsv8;
-use meet_core::codecs::{Codec, ParseOptions, ParseReport};
+use meet_core::codecs::{Codec, ParseOptions, ParseReport, SourceEncoding};
 use meet_core::diagnostics::Severity;
 
 fn main() -> ExitCode {
@@ -43,8 +44,11 @@ fn run() -> Result<ExitCode> {
         strict,
         ..Default::default()
     };
+    // Decode legacy encodings first; the report then borrows from `text`
+    // (zero-copy for UTF-8 files, which is what DSV Standard 8 mandates).
+    let text = decode_input(&bytes, SourceEncoding::Auto);
 
-    match codec.parse(&bytes, &options) {
+    match codec.parse(text.as_bytes(), &options) {
         Ok(report) => {
             print_report(&path, &bytes, &report, verbose);
             let has_errors = report
@@ -92,7 +96,7 @@ fn detect_codec(path: &Path, bytes: &[u8]) -> Result<&'static dyn Codec> {
     );
 }
 
-fn print_report(path: &Path, bytes: &[u8], report: &ParseReport, verbose: bool) {
+fn print_report(path: &Path, bytes: &[u8], report: &ParseReport<'_>, verbose: bool) {
     let meet = &report.meet;
     println!("file:   {}", path.display());
     println!(
@@ -100,7 +104,7 @@ fn print_report(path: &Path, bytes: &[u8], report: &ParseReport, verbose: bool) 
         if meet.name.is_empty() {
             "(name not parsed yet)".to_string()
         } else {
-            meet.name.clone()
+            meet.name.to_string()
         }
     );
     println!(

@@ -11,7 +11,11 @@ impl Codec for Lenex {
         "LENEX"
     }
 
-    fn parse(&self, _input: &[u8], _options: &ParseOptions) -> Result<ParseReport, ParseError> {
+    fn parse<'a>(
+        &self,
+        _input: &'a [u8],
+        _options: &ParseOptions,
+    ) -> Result<ParseReport<'a>, ParseError> {
         todo!("LENEX codec not implemented yet")
     }
 }

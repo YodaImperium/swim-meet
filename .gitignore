@@ -1,2 +1,4 @@
 target/
 crates/meet-core/fixtures
+DSV_Standard_8_gultig_ab_01082026.pdf
+crates/meet-core/src/codecs/dsv8/implementation.md

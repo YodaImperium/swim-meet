@@ -66,25 +66,32 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// Collects diagnostics during a parse. Line starts are precomputed once with
-/// `memchr`, so converting any byte offset to line:column is a binary search.
-pub struct DiagnosticCollector {
-    line_starts: Vec<usize>,
+/// Collects diagnostics during a parse. Line starts are computed lazily with
+/// `memchr` on the first diagnostic (clean parses never pay for the scan), so
+/// converting any byte offset to line:column is a binary search.
+pub struct DiagnosticCollector<'a> {
+    input: &'a [u8],
+    line_starts: std::cell::OnceCell<Vec<usize>>,
     diagnostics: Vec<Diagnostic>,
     max: usize,
     truncated: usize,
 }
 
-impl DiagnosticCollector {
+fn compute_line_starts(input: &[u8]) -> Vec<usize> {
+    let mut line_starts = Vec::with_capacity(1024);
+    line_starts.push(0);
+    for pos in memchr::memchr_iter(b'\n', input) {
+        line_starts.push(pos + 1);
+    }
+    line_starts
+}
+
+impl<'a> DiagnosticCollector<'a> {
     #[must_use]
-    pub fn new(decoded_input: &[u8], max_diagnostics: usize) -> Self {
-        let mut line_starts = Vec::with_capacity(1024);
-        line_starts.push(0);
-        for pos in memchr::memchr_iter(b'\n', decoded_input) {
-            line_starts.push(pos + 1);
-        }
+    pub fn new(decoded_input: &'a [u8], max_diagnostics: usize) -> Self {
         Self {
-            line_starts,
+            input: decoded_input,
+            line_starts: std::cell::OnceCell::new(),
             diagnostics: Vec::new(),
             max: max_diagnostics,
             truncated: 0,
@@ -116,8 +123,11 @@ impl DiagnosticCollector {
     /// 1-based `(line, column)` for a byte offset into the decoded input.
     #[must_use]
     pub fn line_col(&self, offset: usize) -> (usize, usize) {
-        let idx = self.line_starts.partition_point(|&start| start <= offset);
-        (idx, offset - self.line_starts[idx - 1] + 1)
+        let line_starts = self
+            .line_starts
+            .get_or_init(|| compute_line_starts(self.input));
+        let idx = line_starts.partition_point(|&start| start <= offset);
+        (idx, offset - line_starts[idx - 1] + 1)
     }
 
     #[must_use]

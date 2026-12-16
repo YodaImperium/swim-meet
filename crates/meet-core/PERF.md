@@ -1,5 +1,8 @@
 # DSV8 parser — performance & decision log
 
+CV/portfolio-ready summary of the implementation + benchmarks: [`../../TECHNICAL_SUMMARY.md`](../../TECHNICAL_SUMMARY.md).
+Cross-parser benchmark harness and data: [`../../bench/README.md`](../../bench/README.md).
+
 Purpose: single place that records **what was changed, why, and what it
 measured**, so we can write an article about the zero-copy parser at the end.
 Append every experiment and every landed change here.
@@ -71,9 +74,12 @@ best-of-N over the same 142 real fixture files (19.1 MB) from the dsv repo's
 `bench/results/*.svg` (regenerate with `python3 bench/plot.py`).
 
 Aggregate on real files: **meet-core parse 199.6 MiB/s** (215,865 allocs total),
-scan-only 1008 MiB/s, vs **dsv-ts schema-free 82.8 MiB/s** and **dsv-ts typed
-21.7 MiB/s** — i.e. ~2.4x / ~9.2x faster. (TS: Node v26.5.0 x86_64; Rust:
-release, x86_64. Their own docs report 54–74 MB/s schema-free on arm64.)
+scan-only 1008 MiB/s, vs **dsv-ts schema-free 82.8 MiB/s**, **dsv-ts typed
+21.7 MiB/s**, and **dsvparser (Go) 20.6 MiB/s / 8.7M mallocs with 37/142 files
+unparseable** (only definitions+meet-results supported) — i.e. ~2.4x / ~9.2x /
+~9.7x faster than TS-schemafree / TS-typed / Go. (TS: Node v26.5.0 x86_64;
+Go 1.27.1; Rust release, all x86_64. Their own docs report 54–74 MB/s
+schema-free on arm64.)
 
 ## In-process A/B harness
 

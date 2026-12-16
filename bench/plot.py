@@ -23,10 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "results", "comparison.csv")
 OUT_DIR = os.path.join(HERE, "results")
 
-PARSER_ORDER = ["meet-core-parse", "meet-core-scan", "dsv-ts-typed", "dsv-ts-schemafree"]
+PARSER_ORDER = ["meet-core-parse", "meet-core-scan", "dsv-go", "dsv-ts-typed", "dsv-ts-schemafree"]
 PARSER_COLOR = {
     "meet-core-parse": "#2f6fdd",
     "meet-core-scan": "#7aa7ec",
+    "dsv-go": "#3aa6a6",
     "dsv-ts-typed": "#e0862f",
     "dsv-ts-schemafree": "#f0c08a",
 }
@@ -36,6 +37,7 @@ def load_rows():
     rows = []
     with open(CSV_PATH, newline="") as f:
         for r in csv.DictReader(f):
+            diags = int(r["diagnostics"]) if r["diagnostics"] else 0
             rows.append(
                 {
                     "parser": r["parser"],
@@ -43,10 +45,12 @@ def load_rows():
                     "bytes": int(r["bytes"]),
                     "lines": int(r["lines"]),
                     "decode_ms": float(r["decode_ms"]) if r["decode_ms"] else None,
-                    "best_ms": float(r["best_ms"]),
-                    "mib_s": float(r["mib_s"]),
+                    # diagnostics == -1 marks a parse error (unsupported list type)
+                    "error": diags < 0,
+                    "best_ms": float(r["best_ms"]) if r["best_ms"] and diags >= 0 else None,
+                    "mib_s": float(r["mib_s"]) if r["mib_s"] and diags >= 0 else None,
                     "allocs": int(r["allocs"]) if r["allocs"] else None,
-                    "diagnostics": int(r["diagnostics"]) if r["diagnostics"] else 0,
+                    "diagnostics": diags if diags >= 0 else 0,
                 }
             )
     return rows
@@ -116,7 +120,11 @@ def main():
 
     # per-file groups (sorted by size desc, capped at 60 groups for readability)
     by_file = defaultdict(dict)
+    errors = defaultdict(int)
     for r in rows:
+        if r["error"]:
+            errors[r["parser"]] += 1
+            continue
         by_file[r["file"]][r["parser"]] = r
     files = sorted(by_file, key=lambda f: -by_file[f][list(by_file[f].keys())[0]]["bytes"])
     files = files[:60]
@@ -126,9 +134,11 @@ def main():
     svg_bar_chart(groups, os.path.join(OUT_DIR, "throughput-by-file.svg"),
                   "Throughput per fixture file (MiB/s, log scale) — meet-core vs @schroeer-haren/dsv")
 
-    # aggregates
+    # aggregates (successful parses only)
     agg = defaultdict(lambda: [0, 0.0, 0, 0])  # bytes, ms, allocs, diags
     for r in rows:
+        if r["error"] or r["best_ms"] is None:
+            continue
         a = agg[r["parser"]]
         a[0] += r["bytes"]
         a[1] += r["best_ms"]
@@ -152,9 +162,9 @@ def main():
         for row in summary:
             w.writerow([row[0], row[1], f"{row[2]:.3f}", f"{row[3]:.2f}", row[4], row[5]])
 
-    print(f"{'parser':22} {'MiB/s (agg)':>12} {'total MB':>10} {'best ms':>10} {'allocs':>10} {'diags':>7}")
+    print(f"{'parser':22} {'MiB/s (agg)':>12} {'total MB':>10} {'best ms':>10} {'allocs':>10} {'diags':>7} {'errors':>7}")
     for p, b, ms, s, al, d in summary:
-        print(f"{p:22} {s:12.1f} {b / 1_048_576:10.1f} {ms:10.1f} {al:10} {d:7}")
+        print(f"{p:22} {s:12.1f} {b / 1_048_576:10.1f} {ms:10.1f} {al:10} {d:7} {errors.get(p, 0):7}")
     base = next((s for p, _, _, s, _, _ in summary if p == "meet-core-parse"), None)
     if base:
         for p, _, _, s, _, _ in summary:

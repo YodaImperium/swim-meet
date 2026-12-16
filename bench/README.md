@@ -14,8 +14,14 @@ Per fixture file (`*.dsv*` in the fixture dir), four rows are written to
 | -------------------- | ----------------------------------------------------------------------- |
 | `meet-core-scan`     | Rust: line/record/field iteration only (no model building)            |
 | `meet-core-parse`    | Rust: full `Dsv8::parse` into the borrowed model (+ decode, allocations) |
+| `dsv-go`             | Go: `konrad2002/dsvparser` `Reader.Read()` (mallocs via `runtime.MemStats`) |
 | `dsv-ts-schemafree`   | TS: `parseDsv` — record-level parse, no schema validation               |
 | `dsv-ts-typed`       | TS: typed parser matching the file's `FORMAT` list type                  |
+
+Coverage caveat: `dsvparser` (Go) implements only Wettkampfdefinitionsliste and
+Wettkampfergebnisliste — Vereinsmeldeliste/-ergebnisliste files fail with
+"nicht implementiert" and are recorded with `diagnostics = -1` (excluded from
+charts and aggregates, counted in the `errors` column).
 
 CSV schema (`results/comparison.csv`):
 
@@ -59,6 +65,11 @@ DSV_REPO=/Users/philippbruhns/Documents/Projects/dsv \
     --dir /Users/philippbruhns/Documents/Projects/dsv/test/fixtures/real \
     --csv results/comparison.csv
 
+# Go side (writes dsv-go rows; go.mod `replace` points at the dsvparser clone):
+cd bench/go-runner && go run . \
+    --dir /Users/philippbruhns/Documents/Projects/dsv/test/fixtures/real \
+    --csv ../results/comparison.csv
+
 # Visualize (stdlib-only python):
 python3 bench/plot.py            # reads bench/results/comparison.csv
 # -> bench/results/throughput-by-file.svg, aggregate.svg, summary.csv + stdout table
@@ -71,19 +82,23 @@ fresh measurement. To use a different fixture set, point `--dir` at it (our own
 ## Current results
 
 Latest run: 142 real fixture files (19.1 MB total) from
-`dsv/test/fixtures/real`, Node v26.5.0 (x86_64) vs Rust 1.100 (release), best-of-N.
-Aggregate = total bytes / total best ms (see `results/summary.csv`):
+`dsv/test/fixtures/real`, Node v26.5.0 + Go 1.27.1 (x86_64) vs Rust 1.100
+(release), best-of-N. Aggregate = total bytes / total best ms over successfully
+parsed files (see `results/summary.csv`):
 
-| parser             | aggregate MiB/s | total best ms | notes                          |
-| ------------------ | --------------: | ------------: | ------------------------------ |
-| meet-core-scan     |          1008.0 |          18.9 | line/record/field iteration   |
-| meet-core-parse    |           199.6 |          95.6 | full model, 215,865 allocs     |
-| dsv-ts-schemafree  |            82.8 |         230.5 | `parseDsv`                    |
-| dsv-ts-typed       |            21.7 |         877.6 | typed parser per list type     |
+| parser             | aggregate MiB/s | total best ms | allocs    | errors | notes                     |
+| ------------------ | --------------: | ------------: | --------: | -----: | ------------------------- |
+| meet-core-scan     |          1008.0 |          18.9 | 0         | 0      | line/record/field iter   |
+| meet-core-parse    |           199.6 |          95.6 | 215,865   | 0      | full model, zero-copy    |
+| dsv-ts-schemafree  |            82.8 |         230.5 | —         | 0      | `parseDsv`               |
+| dsv-go             |            20.6 |         891.3 | 8,695,390 | 37     | definitions+results only |
+| dsv-ts-typed       |            21.7 |         877.6 | —         | 0      | typed parser per list     |
 
-So the Rust parser is **~2.4x** the TS schema-free parse and **~9.2x** the TS
-typed parse on real meet files (and its scan layer alone is ~12x the TS
-schema-free parse). Per-file numbers: `results/throughput-by-file.svg`.
+So the Rust parser is **~2.4x** the TS schema-free parse, **~9.7x** the Go
+parser, and **~9.2x** the TS typed parse on real meet files (its scan layer
+alone is ~12x the TS schema-free parse). The Go parser could not parse the 37
+Vereinsmeldeliste/Vereinsergebnisliste fixtures at all. Per-file numbers:
+`results/throughput-by-file.svg`.
 
 Re-run both sides and `python3 bench/plot.py` to refresh; raw rows in
 `results/comparison.csv`. `crates/meet-core/PERF.md` has the full optimization

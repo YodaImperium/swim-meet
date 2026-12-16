@@ -61,7 +61,7 @@ impl<'a> Parser<'a> {
         let Some(event_id) = self.event_by_key(wk, kind, Self::span(base, rel3, art_raw)) else {
             return;
         };
-        let entry = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
@@ -154,7 +154,7 @@ impl<'a> Parser<'a> {
             return;
         };
         let _ = (rel, ext_raw);
-        let entry = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
@@ -223,7 +223,7 @@ impl<'a> Parser<'a> {
             return;
         };
         let _ = (rel, ext_raw);
-        let entry = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
@@ -282,7 +282,7 @@ impl<'a> Parser<'a> {
         let Some(event_id) = self.event_by_key(wk, kind, Self::span(base, rel3, art_raw)) else {
             return;
         };
-        let entry = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));

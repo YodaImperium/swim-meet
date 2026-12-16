@@ -397,7 +397,7 @@ struct AthleteInput<'a> {
     birth_year: u16,
     age_class: Option<Cow<'a, str>>,
     gender: Gender,
-    nationalities: Vec<[u8; 3]>,
+    nationalities: [Option<[u8; 3]>; 3],
     coach_id: Option<CoachId>,
 }
 
@@ -433,6 +433,13 @@ impl Codec for Dsv8 {
             }
         };
         let diags = DiagnosticCollector::new(text.as_bytes(), options.max_diagnostics);
+        // Cheap pre-pass (one SIMD memchr per line, ~0.5 ms/8 MiB): size the
+        // arenas and lookup maps once up front, so the parse itself never
+        // grows or rehashes them. `entries` is the only arena that can reach
+        // one record per line, so it gets the full count; results/splits and
+        // entity arenas get a quarter (list-type dependent, bounded memory).
+        let line_hint = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
+        let entity_hint = line_hint / 4 + 8;
         let parser = Parser {
             lines: Lines::new(text.as_bytes()),
             input: text,
@@ -452,33 +459,33 @@ impl Codec for Dsv8 {
             contact: None,
             entry_deadline: None,
             notes: None,
-            sessions: Vec::new(),
-            session_by_number: FxMap::default(),
-            events: Vec::new(),
-            event_session: Vec::new(),
-            event_by_key: FxMap::default(),
-            event_by_number: FxMap::default(),
-            clubs: Vec::new(),
-            club_by_kennzahl: FxMap::default(),
-            athletes: Vec::new(),
-            athlete_by_ext: FxMap::default(),
-            athlete_by_dsv: FxMap::default(),
-            coaches: Vec::new(),
-            coach_by_ext: FxMap::default(),
-            officials: Vec::new(),
-            official_by_ext: FxMap::default(),
-            relays: Vec::new(),
-            relay_by_ext: FxMap::default(),
-            entries: Vec::new(),
-            entry_by_key: FxMap::default(),
-            results: Vec::new(),
-            result_by_key: FxMap::default(),
-            pending_splits: Vec::new(),
-            pending_reactions: Vec::new(),
-            fees: Vec::new(),
-            ratings: Vec::new(),
-            required_times: Vec::new(),
-            judges: Vec::new(),
+            sessions: Vec::with_capacity(8),
+            session_by_number: FxMap::with_capacity_and_hasher(8, FxBuildHasher::default()),
+            events: Vec::with_capacity(entity_hint),
+            event_session: Vec::with_capacity(entity_hint),
+            event_by_key: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            event_by_number: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            clubs: Vec::with_capacity(entity_hint),
+            club_by_kennzahl: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            athletes: Vec::with_capacity(entity_hint),
+            athlete_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            athlete_by_dsv: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            coaches: Vec::with_capacity(entity_hint),
+            coach_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            officials: Vec::with_capacity(entity_hint),
+            official_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            relays: Vec::with_capacity(entity_hint),
+            relay_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            entries: Vec::with_capacity(line_hint),
+            entry_by_key: FxMap::with_capacity_and_hasher(line_hint, FxBuildHasher::default()),
+            results: Vec::with_capacity(entity_hint),
+            result_by_key: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            pending_splits: Vec::with_capacity(entity_hint),
+            pending_reactions: Vec::with_capacity(entity_hint),
+            fees: Vec::with_capacity(entity_hint),
+            ratings: Vec::with_capacity(entity_hint),
+            required_times: Vec::with_capacity(entity_hint),
+            judges: Vec::with_capacity(entity_hint),
         };
         parser.run()
     }
@@ -690,12 +697,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Read the three optional Nationalität fields.
-    fn read_nationalities(&mut self, fields: &mut Fields) -> Vec<[u8; 3]> {
-        let mut out = Vec::new();
-        for name in ["Nationalität 1", "Nationalität 2", "Nationalität 3"] {
+    /// Read the three optional Nationalität fields into an inline array.
+    fn read_nationalities(&mut self, fields: &mut Fields) -> [Option<[u8; 3]>; 3] {
+        let mut out = [None, None, None];
+        for (slot, name) in out
+            .iter_mut()
+            .zip(["Nationalität 1", "Nationalität 2", "Nationalität 3"])
+        {
             if let Some((_, raw)) = self.optional(fields, name) {
-                out.push(wa3(raw));
+                *slot = Some(wa3(raw));
             }
         }
         out
@@ -864,11 +874,17 @@ impl<'a> Parser<'a> {
         id
     }
 
-    /// Find or create the entry for (subject, event).
-    fn entry_for(&mut self, subject: EntrySubject, event_id: EventId, seed: SwimTime) -> EntryId {
+    /// Find or create the entry for (subject, event). Returns the id and
+    /// whether the entry already existed — one map probe, not two.
+    fn entry_for(
+        &mut self,
+        subject: EntrySubject,
+        event_id: EventId,
+        seed: SwimTime,
+    ) -> (EntryId, bool) {
         let key = (subject, event_id);
         if let Some(&id) = self.entry_by_key.get(&key) {
-            return id;
+            return (id, true);
         }
         let id = EntryId(self.entries.len() as u32);
         self.entries.push(Entry {
@@ -879,7 +895,7 @@ impl<'a> Parser<'a> {
             heat_lane: None,
         });
         self.entry_by_key.insert(key, id);
-        id
+        (id, false)
     }
 
     fn push_result(

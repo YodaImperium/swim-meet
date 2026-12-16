@@ -326,8 +326,8 @@ impl<'a> Parser<'a> {
         let Some(event_id) = self.event_by_number(wk, Self::span(base, rel2, wk_raw)) else {
             return;
         };
-        let key = (EntrySubject::Athlete(athlete_id), event_id);
-        if let Some(&id) = self.entry_by_key.get(&key) {
+        let (id, existed) = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, seed);
+        if existed {
             self.diags.push(
                 Severity::Warning,
                 Self::span(base, rel, ext_raw),
@@ -335,9 +335,7 @@ impl<'a> Parser<'a> {
                 format!("duplicate STARTPN for swimmer {ext} in Wettkampf {wk}; updating seed time"),
             );
             self.entries[id.0 as usize].seed_time = seed;
-            return;
         }
-        self.entry_for(EntrySubject::Athlete(athlete_id), event_id, seed);
     }
 
     /// STMELDUNG (registration list) / STAFFEL (club result list).
@@ -418,7 +416,7 @@ impl<'a> Parser<'a> {
         let Some(event_id) = self.event_by_number(wk, Self::span(base, rel2, wk_raw)) else {
             return;
         };
-        self.entry_for(EntrySubject::Relay(relay_id), event_id, seed);
+        let _ = self.entry_for(EntrySubject::Relay(relay_id), event_id, seed);
     }
 
     /// STAFFELPERSON: 4 fields in the registration list (swimmer linked by

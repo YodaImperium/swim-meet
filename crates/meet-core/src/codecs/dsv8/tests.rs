@@ -163,7 +163,7 @@ fn parses_shipped_fixture_without_errors() {
     assert_eq!(albers.dsv_id, 849_644);
     assert_eq!(albers.birth_year, 2017);
     assert_eq!(albers.gender, Gender::Female);
-    assert_eq!(albers.nationalities, vec![*b"GER"]);
+    assert_eq!(albers.nationalities, [Some(*b"GER"), None, None]);
     assert_eq!(albers.club_id, club.id);
     // UTF-8 name survives decoding.
     assert!(meet.athletes.iter().any(|a| a.last_name == "Möller"));

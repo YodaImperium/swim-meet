@@ -15,9 +15,8 @@ use crate::model::{EntrySubject, JudgeAssignment, RelayMember, SwimTime};
 impl<'a> Parser<'a> {
     // ----- registration list (Vereinsmeldeliste) ---------------------------
 
-    pub(super) fn handle_verein(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_verein(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
 
         let Some((_, name_raw)) = self.require(&mut f, base, end, "Vereinsbezeichnung") else {
             return;
@@ -67,18 +66,16 @@ impl<'a> Parser<'a> {
         );
     }
 
-    pub(super) fn handle_ansprechpartner(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_ansprechpartner(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         if let Some(contact) = self.read_contact(&mut f, base, end, true) {
             self.expect_end(&mut f, base, "ANSPRECHPARTNER");
             self.contact = Some(contact);
         }
     }
 
-    pub(super) fn handle_karimeldung(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_karimeldung(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, nr_raw, nummer)) = self.require_u32(&mut f, base, end, "Nummer Kampfrichter")
         else {
             return;
@@ -129,9 +126,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_kariabschnitt(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_kariabschnitt(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, nr_raw, nummer)) = self.require_u32(&mut f, base, end, "Nummer Kampfrichter")
         else {
             return;
@@ -168,9 +164,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_trainer(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_trainer(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, nr_raw, nummer)) = self.require_u32(&mut f, base, end, "Nummer Trainer")
         else {
             return;
@@ -206,10 +201,9 @@ impl<'a> Parser<'a> {
 
     /// PNMELDUNG (registration list, 10 fields incl. trainer nr) and PERSON
     /// (club result list, 9 fields — no trainer number).
-    pub(super) fn handle_person_record(&mut self, body: &'a [u8], base: usize, is_pnmeldung: bool) {
+    pub(super) fn handle_person_record(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize, is_pnmeldung: bool) {
         let record = if is_pnmeldung { "PNMELDUNG" } else { "PERSON" };
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+        let end = base + line.len();
         let Some((_, name_raw)) = self.require(&mut f, base, end, "Name") else {
             return;
         };
@@ -286,9 +280,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_handicap(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_handicap(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID des Schwimmers")
         else {
@@ -311,9 +304,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(super) fn handle_startpn(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_startpn(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID des Schwimmers")
         else {
@@ -349,9 +341,8 @@ impl<'a> Parser<'a> {
     }
 
     /// STMELDUNG (registration list) / STAFFEL (club result list).
-    pub(super) fn handle_staffel_def(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_staffel_def(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, team)) = self.require_u32(&mut f, base, end, "Nummer der Mannschaft")
         else {
             return;
@@ -405,9 +396,8 @@ impl<'a> Parser<'a> {
         );
     }
 
-    pub(super) fn handle_startst(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_startst(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID der Staffel")
         else {
@@ -434,19 +424,18 @@ impl<'a> Parser<'a> {
     /// STAFFELPERSON: 4 fields in the registration list (swimmer linked by
     /// Veranstaltungs-ID), 12 fields in the result lists (athlete identified
     /// inline by DSV-ID).
-    pub(super) fn handle_staffelperson(&mut self, body: &'a [u8], base: usize) {
+    pub(super) fn handle_staffelperson(&mut self, line: &'a [u8], f: Fields<'a>, base: usize) {
         let in_result_list =
             matches!(self.list_type, Some(ListType::ClubResult | ListType::MeetResult));
         if in_result_list {
-            self.handle_staffelperson_result(body, base);
+            self.handle_staffelperson_result(line, f, base);
         } else {
-            self.handle_staffelperson_melde(body, base);
+            self.handle_staffelperson_melde(line, f, base);
         }
     }
 
-    fn handle_staffelperson_melde(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    fn handle_staffelperson_melde(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID der Staffel")
         else {
@@ -487,9 +476,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    fn handle_staffelperson_result(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    fn handle_staffelperson_result(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID der Staffel")
         else {
@@ -553,9 +541,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_kampfgericht(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_kampfgericht(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, session)) = self.require_u16(&mut f, base, end, "Abschnittsnr.") else {
             return;
         };

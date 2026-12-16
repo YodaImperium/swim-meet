@@ -6,8 +6,7 @@ use std::borrow::Cow;
 use chrono::{NaiveDate, NaiveTime};
 
 use super::super::common::{
-    decode_input, parse_amount_cents, parse_clock, parse_date, split_record_type,
-    swim_time_to_millis,
+    decode_input, parse_amount_cents, parse_clock, parse_date, swim_time_to_millis, Record,
 };
 use super::super::{Codec, ParseOptions, SourceEncoding};
 use super::Dsv8;
@@ -95,12 +94,33 @@ fn decode_input_is_zero_copy_for_utf8() {
 }
 
 #[test]
-fn split_record_type_works() {
+fn record_split_works() {
+    let (rt, fields) = Record::new(b"WETTKAMPF:1;V;").split().unwrap();
+    assert_eq!(rt, b"WETTKAMPF");
+    let collected: Vec<&[u8]> = fields.map(|(_, f)| f).collect();
+    assert_eq!(collected, vec![b"1".as_slice(), b"V".as_slice(), b"".as_slice()]);
+    // ':' inside the body (times) is data, not a separator:
+    let (rt, fields) = Record::new(b"STARTPN:685;4;00:01:44,89;").split().unwrap();
+    assert_eq!(rt, b"STARTPN");
+    let collected: Vec<&[u8]> = fields.map(|(_, f)| f).collect();
     assert_eq!(
-        split_record_type(b"WETTKAMPF:1;V;"),
-        Some((b"WETTKAMPF".as_slice(), 9, b"1;V;".as_slice()))
+        collected,
+        vec![b"685".as_slice(), b"4".as_slice(), b"00:01:44,89".as_slice(), b"".as_slice()]
     );
-    assert_eq!(split_record_type(b"DATEIENDE"), None);
+    // field offsets are line-relative:
+    let (_rt, fields) = Record::new(b"AB: x ;y;").split().unwrap();
+    let offs: Vec<usize> = fields.map(|(o, _)| o).collect();
+    assert_eq!(offs, vec![3, 7, 9]);
+    assert!(Record::new(b"DATEIENDE").split().is_none());
+    assert!(Record::new(b"a;b:c").split().is_none()); // ';' before ':' → not a record
+}
+
+#[test]
+fn fields_iterator_line_relative_offsets() {
+    let (_rt, f) = Record::new(b"X:a;b").split().unwrap();
+    let _ = f;
+    let items: Vec<(usize, &[u8])> = Record::new(b"X:a;b").split().unwrap().1.collect();
+    assert_eq!(items, vec![(2, b"a".as_slice()), (4, b"b".as_slice())]);
 }
 
 // ----- the shipped fixture (a real format-7 Vereinsmeldeliste) ---------------

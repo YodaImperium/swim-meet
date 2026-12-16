@@ -42,7 +42,7 @@ static GLOBAL: CountingAlloc = CountingAlloc;
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 
-use meet_core::codecs::common::{decode_input, split_record_type, Fields, Lines};
+use meet_core::codecs::common::{decode_input, Lines, Record};
 use meet_core::codecs::dsv8::Dsv8;
 use meet_core::codecs::{Codec, ParseOptions, SourceEncoding};
 
@@ -269,8 +269,8 @@ fn bench_scan(bytes: &[u8]) -> usize {
     let input = text.as_bytes();
     let mut n = 0usize;
     for (_off, line) in Lines::new(input) {
-        if let Some((_rt, _colon, body)) = split_record_type(line) {
-            n += 1 + Fields::new(body).count();
+        if let Some((_rt, fields)) = Record::new(line).split() {
+            n += 1 + fields.count();
         }
     }
     n

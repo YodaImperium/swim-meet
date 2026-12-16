@@ -44,7 +44,7 @@ use crate::model::{
 type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
 
 /// A record handler: `(body, absolute offset of body start)`.
-type Handler<'a> = fn(&mut Parser<'a>, &'a [u8], usize);
+type Handler<'a> = fn(&mut Parser<'a>, &'a [u8], Fields<'a>, usize);
 
 /// The list type named by the mandatory `FORMAT:<list type>;<version>;` record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -961,7 +961,9 @@ impl<'a> Parser<'a> {
             );
             return;
         }
-        let Some((raw_rt, colon, body)) = common::split_record_type(line) else {
+        // One memchr2 pass over the line yields both the record type and
+        // the field iterator.
+        let Some((raw_rt, fields)) = common::Record::new(line).split() else {
             if trimmed.eq_ignore_ascii_case(b"DATEIENDE") {
                 self.seen_dateiende = true;
             } else {
@@ -982,6 +984,7 @@ impl<'a> Parser<'a> {
             self.seen_dateiende = true;
             return;
         }
+        let colon = raw_rt.len();
         if !self.seen_format {
             if rt.eq_ignore_ascii_case(b"FORMAT") {
                 self.seen_format = true;
@@ -994,7 +997,7 @@ impl<'a> Parser<'a> {
                 );
             }
         }
-        let base = offset + colon + 1;
+        let base = offset;
         // Single pass over the known record-type constants: resolves the
         // handler and the record id (for the per-list ALLOWED bitmask).
         let (id, handler): (u8, Handler<'a>) = match rt {
@@ -1021,8 +1024,8 @@ impl<'a> Parser<'a> {
             b"KARIMELDUNG" => (R_KARIMELDUNG, Self::handle_karimeldung),
             b"KARIABSCHNITT" => (R_KARIABSCHNITT, Self::handle_kariabschnitt),
             b"TRAINER" => (R_TRAINER, Self::handle_trainer),
-            b"PNMELDUNG" => (R_PNMELDUNG, |p, b, base| p.handle_person_record(b, base, true)),
-            b"PERSON" => (R_PERSON, |p, b, base| p.handle_person_record(b, base, false)),
+            b"PNMELDUNG" => (R_PNMELDUNG, |p, l, f, base| p.handle_person_record(l, f, base, true)),
+            b"PERSON" => (R_PERSON, |p, l, f, base| p.handle_person_record(l, f, base, false)),
             b"HANDICAP" => (R_HANDICAP, Self::handle_handicap),
             b"STARTPN" => (R_STARTPN, Self::handle_startpn),
             b"STMELDUNG" | b"STAFFEL" => (R_STAFFEL_DEF, Self::handle_staffel_def),
@@ -1035,8 +1038,8 @@ impl<'a> Parser<'a> {
             b"STAFFELERGEBNIS" => (R_STAFFELERGEBNIS, Self::handle_staffelergebnis),
             b"PNZWISCHENZEIT" => (R_PNZWISCHENZEIT, Self::handle_pnzwischenzeit),
             b"STZWISCHENZEIT" => (R_STZWISCHENZEIT, Self::handle_stzwischenzeit),
-            b"PNREAKTION" => (R_PNREAKTION, |p, b, base| p.handle_reaction(b, base, true, "PNREAKTION")),
-            b"STABLOESE" => (R_STABLOESE, |p, b, base| p.handle_reaction(b, base, false, "STABLOESE")),
+            b"PNREAKTION" => (R_PNREAKTION, |p, l, f, base| p.handle_reaction(l, f, base, true, "PNREAKTION")),
+            b"STABLOESE" => (R_STABLOESE, |p, l, f, base| p.handle_reaction(l, f, base, false, "STABLOESE")),
             _ => {
                 self.diags.push(
                     Severity::Warning,
@@ -1061,6 +1064,6 @@ impl<'a> Parser<'a> {
                 ),
             );
         }
-        handler(self, body, base);
+        handler(self, line, fields, base);
     }
 }

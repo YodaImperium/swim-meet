@@ -44,7 +44,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, kenn_raw),
                 "DSV8_INVALID_FIELD",
-                format!("Vereinskennzahl {kennzahl} is not 4-digit"),
+                || format!("Vereinskennzahl {kennzahl} is not 4-digit"),
             );
         }
         if self.club_by_kennzahl.contains_key(&kennzahl) {
@@ -52,7 +52,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, kenn_raw),
                 "DSV8_DUPLICATE_CLUB",
-                format!("duplicate Vereinskennzahl {kennzahl}; keeping the first"),
+                || format!("duplicate Vereinskennzahl {kennzahl}; keeping the first"),
             );
             return;
         }
@@ -92,7 +92,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel2, gruppe_raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "unknown Kampfrichtergruppe {:?}",
                     String::from_utf8_lossy(gruppe_raw.trim_ascii())
                 ),
@@ -108,7 +108,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, nr_raw),
                 "DSV8_DUPLICATE_OFFICIAL",
-                format!("duplicate Kampfrichter nr {nummer}; keeping the first"),
+                || format!("duplicate Kampfrichter nr {nummer}; keeping the first"),
             );
             return;
         }
@@ -146,7 +146,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, nr_raw),
                 "DSV8_UNKNOWN_REF",
-                format!("KARIABSCHNITT: unknown Kampfrichter nr {nummer}"),
+                || format!("KARIABSCHNITT: unknown Kampfrichter nr {nummer}"),
             );
             return;
         };
@@ -155,7 +155,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("KARIABSICHT: unknown Abschnittsnr. {abschnitt}"),
+                || format!("KARIABSICHT: unknown Abschnittsnr. {abschnitt}"),
             );
         }
         self.officials[idx].assignments.push(crate::model::OfficialAssignment {
@@ -183,7 +183,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, nr_raw),
                 "DSV8_DUPLICATE_COACH",
-                format!("duplicate Trainer nr {nummer}; keeping the first"),
+                || format!("duplicate Trainer nr {nummer}; keeping the first"),
             );
             return;
         }
@@ -233,7 +233,7 @@ impl<'a> Parser<'a> {
                         Severity::Warning,
                         Self::span(base, rel, nr_raw),
                         "DSV8_UNKNOWN_REF",
-                        format!("unknown Trainer nr {no}"),
+                        || format!("unknown Trainer nr {no}"),
                     );
                     None
                 },
@@ -252,7 +252,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, ext_raw),
                 "DSV8_UNKNOWN_REF",
-                format!("{record}: no VEREIN record before this athlete"),
+                || format!("{record}: no VEREIN record before this athlete"),
             );
             return;
         };
@@ -261,7 +261,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, ext_raw),
                 "DSV8_DUPLICATE_ATHLETE",
-                format!("duplicate Veranstaltungs-ID {ext}; keeping the first"),
+                || format!("duplicate Veranstaltungs-ID {ext}; keeping the first"),
             );
             return;
         }
@@ -299,7 +299,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, ext_raw),
                 "DSV8_UNKNOWN_REF",
-                format!("HANDICAP: unknown Veranstaltungs-ID {ext}"),
+                || format!("HANDICAP: unknown Veranstaltungs-ID {ext}"),
             );
         }
     }
@@ -332,7 +332,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, ext_raw),
                 "DSV8_DUPLICATE_ENTRY",
-                format!("duplicate STARTPN for swimmer {ext} in Wettkampf {wk}; updating seed time"),
+                || format!("duplicate STARTPN for swimmer {ext} in Wettkampf {wk}; updating seed time"),
             );
             self.entries[id.0 as usize].seed_time = seed;
         }
@@ -359,7 +359,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel2, klasse_raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "invalid Wertungsklasse {:?}",
                     String::from_utf8_lossy(klasse_raw.trim_ascii())
                 ),
@@ -380,7 +380,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, ext_raw),
                 "DSV8_DUPLICATE_RELAY",
-                format!("duplicate Staffel-ID {ext}; keeping the first"),
+                || format!("duplicate Staffel-ID {ext}; keeping the first"),
             );
             return;
         }
@@ -526,7 +526,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, ext_raw),
                 "DSV8_UNKNOWN_REF",
-                format!(
+                || format!(
                     "STAFFELPERSON: no athlete with DSV-ID {dsv_id} ({:?})",
                     String::from_utf8_lossy(name_raw.trim_ascii())
                 ),
@@ -552,7 +552,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, pos_raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "unknown Kampfrichter position {:?}",
                     String::from_utf8_lossy(pos_raw.trim_ascii())
                 ),
@@ -571,7 +571,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("KAMPFGERICHT: unknown Abschnittsnr. {session}"),
+                || format!("KAMPFGERICHT: unknown Abschnittsnr. {session}"),
             );
         }
         self.judges.push(JudgeAssignment {

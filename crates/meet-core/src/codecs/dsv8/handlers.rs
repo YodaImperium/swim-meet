@@ -26,7 +26,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, raw),
                 "DSV8_UNKNOWN_LIST_TYPE",
-                format!("unknown Listart {:?}", String::from_utf8_lossy(raw.trim_ascii())),
+                || format!("unknown Listart {:?}", String::from_utf8_lossy(raw.trim_ascii())),
             ),
         }
 
@@ -42,7 +42,7 @@ impl<'a> Parser<'a> {
                 Severity::Info,
                 Self::span(base, rel, raw),
                 "DSV8_VERSION_MISMATCH",
-                format!("DSV standard version {version} != 8; continuing anyway"),
+                || format!("DSV standard version {version} != 8; continuing anyway"),
             );
         }
         self.expect_end(&mut f, base, "FORMAT");
@@ -100,7 +100,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_MISSING_FIELD",
-                "VERANSTALTUNGSORT: Ort and Land are required",
+                || "VERANSTALTUNGSORT: Ort and Land are required".to_string(),
             );
             return;
         }
@@ -199,7 +199,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "NACHWEIS: invalid Bahnlänge {:?}",
                     String::from_utf8_lossy(raw.trim_ascii())
                 ),
@@ -246,7 +246,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(base, end),
                 "DSV8_DUPLICATE_SESSION",
-                format!("duplicate Abschnittsnr. {number}; keeping the first"),
+                || format!("duplicate Abschnittsnr. {number}; keeping the first"),
             );
             return;
         }
@@ -316,7 +316,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     Self::span(base, rel, raw),
                     "DSV8_INVALID_FIELD",
-                    format!(
+                    || format!(
                         "invalid Zuordnung Bestenliste {:?}",
                         String::from_utf8_lossy(raw.trim_ascii())
                     ),
@@ -339,7 +339,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_INVALID_FIELD",
-                format!("Einzelstrecke {distance} exceeds 25000 m"),
+                || format!("Einzelstrecke {distance} exceeds 25000 m"),
             );
             return;
         }
@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("WETTKAMPF {number}: unknown Abschnittsnr. {session_no}"),
+                || format!("WETTKAMPF {number}: unknown Abschnittsnr. {session_no}"),
             );
             return;
         }
@@ -357,7 +357,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, art_raw),
                 "DSV8_DUPLICATE_EVENT",
-                format!("duplicate Wettkampf {number} ({kind:?}); keeping the first"),
+                || format!("duplicate Wettkampf {number} ({kind:?}); keeping the first"),
             );
             return;
         }
@@ -368,7 +368,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     Self::span(base, rel, art_raw),
                     "DSV8_DUPLICATE_EVENT",
-                    format!("Wettkampfnr. {number} reused for a different Wettkampfart"),
+                    || format!("Wettkampfnr. {number} reused for a different Wettkampfart"),
                 );
             }
         self.events.push(Event {
@@ -408,7 +408,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, klasse_raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "invalid Wertungsklasse {:?}",
                     String::from_utf8_lossy(klasse_raw.trim_ascii())
                 ),
@@ -500,7 +500,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, typ_raw),
                 "DSV8_INVALID_FIELD",
-                format!("unknown Meldegeld Typ {:?}", String::from_utf8_lossy(typ)),
+                || format!("unknown Meldegeld Typ {:?}", String::from_utf8_lossy(typ)),
             );
         }
         let Some((_, _, amount)) =
@@ -517,7 +517,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(base, end),
                 "DSV8_MISSING_FIELD",
-                "WKMELDEGELD requires a Wettkampfnr.",
+                || "WKMELDEGELD requires a Wettkampfnr.".to_string(),
             );
         }
         self.fees.push(Fee {

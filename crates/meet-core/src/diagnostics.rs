@@ -98,12 +98,15 @@ impl<'a> DiagnosticCollector<'a> {
         }
     }
 
+    /// Push a diagnostic. `message` is a closure so the (allocating) message
+    /// is only built when there is still room under the cap — garbage input
+    /// must not allocate per record.
     pub fn push(
         &mut self,
         severity: Severity,
         span: Span,
         code: &'static str,
-        message: impl Into<String>,
+        message: impl FnOnce() -> String,
     ) {
         if self.diagnostics.len() >= self.max {
             self.truncated += 1;
@@ -116,7 +119,7 @@ impl<'a> DiagnosticCollector<'a> {
             line,
             column,
             code,
-            message: message.into(),
+            message: message(),
         });
     }
 

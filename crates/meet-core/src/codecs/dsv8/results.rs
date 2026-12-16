@@ -325,7 +325,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("PNZWISCHENZEIT: no entry for swimmer {ext} in Wettkampf {wk}"),
+                || format!("PNZWISCHENZEIT: no entry for swimmer {ext} in Wettkampf {wk}"),
             );
             return;
         };
@@ -381,7 +381,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("STZWISCHENZEIT: no entry for Staffel {ext} in Wettkampf {wk}"),
+                || format!("STZWISCHENZEIT: no entry for Staffel {ext} in Wettkampf {wk}"),
             );
             return;
         };
@@ -466,7 +466,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("{record}: no entry for Wettkampf {wk}"),
+                || format!("{record}: no entry for Wettkampf {wk}"),
             );
             return;
         };
@@ -485,7 +485,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(eof, eof),
                 "DSV8_MISSING_FORMAT",
-                "FORMAT element is missing",
+                || "FORMAT element is missing".to_string(),
             );
         }
         if !self.seen_dateiende {
@@ -493,7 +493,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(eof, eof),
                 "DSV8_MISSING_DATEIENDE",
-                "DATEIENDE element is missing",
+                || "DATEIENDE element is missing".to_string(),
             );
         }
         if self.strict && self.diags.has_errors() {

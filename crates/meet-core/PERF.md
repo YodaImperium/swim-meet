@@ -63,6 +63,18 @@ scan_only ≈ 12 ms vs parse ≈ 71 ms per 8 MiB.
 5. First-byte dispatch bucketing — **rejected by measurement** (probe 3:
    1.55 vs 1.56 ms; the 38-arm match is already cheap).
 
+## Cross-parser comparison (vs `@schroeer-haren/dsv`, TypeScript)
+
+Harness and docs live in `bench/` (see `bench/README.md`): both parsers run
+best-of-N over the same 142 real fixture files (19.1 MB) from the dsv repo's
+`test/fixtures/real`, results in `bench/results/comparison.csv`, charts in
+`bench/results/*.svg` (regenerate with `python3 bench/plot.py`).
+
+Aggregate on real files: **meet-core parse 199.6 MiB/s** (215,865 allocs total),
+scan-only 1008 MiB/s, vs **dsv-ts schema-free 82.8 MiB/s** and **dsv-ts typed
+21.7 MiB/s** — i.e. ~2.4x / ~9.2x faster. (TS: Node v26.5.0 x86_64; Rust:
+release, x86_64. Their own docs report 54–74 MB/s schema-free on arm64.)
+
 ## In-process A/B harness
 
 Used for reliable comparisons on the noisy machine: a scratch binary that

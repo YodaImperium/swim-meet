@@ -1,0 +1,5 @@
+parser,total_bytes,total_best_ms,aggregate_mib_s,total_allocs,total_diagnostics
+meet-core-parse,20006260,95.575,199.63,215865,52359
+meet-core-scan,20006260,18.928,1008.01,0,0
+dsv-ts-typed,20006260,877.643,21.74,0,274
+dsv-ts-schemafree,20006260,230.522,82.77,0,78

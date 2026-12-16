@@ -15,5 +15,9 @@ criterion.workspace = true
 name = "parse_bench"
 harness = false
 
+[[bench]]
+name = "compare_bench"
+harness = false
+
 [lints]
 workspace = true

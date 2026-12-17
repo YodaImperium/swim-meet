@@ -1,71 +1,63 @@
-<p align="center">
-  <img src="assets/logo.svg" alt="SwimMeet logo" width="160" />
-</p>
+# swim-meet
 
-<h1 align="center">SwimMeet</h1>
+Rust workspace for swim meet data: a parser core (`meet-core`), a CLI, and a gpui desktop GUI.
 
-<p align="center">
-  <strong>A fast, modern, cross-platform swim meet manager built in Rust with <code>gpui-kit</code>.</strong><br />
-  Native on macOS, Linux, and Windows — fully compatible with DSV8, LENEX, and SDIF meet files.
-</p>
+The main piece is the DSV8 parser in `crates/meet-core`: it parses the German
+Swimming Federation's line-based format (all 4 list types, 39 record types)
+straight from bytes, zero-copy — the returned `Meet` borrows all its text from
+the input buffer, so parsing doesn't allocate per field.
 
----
+## Results
 
-## Overview
+Cross-parser benchmark on 142 real DSV files (19 MB, from another project's
+test fixtures), best-of-N timing, x86_64:
 
-Legacy swim meet software like EasyWK is tied to aging Windows-only architectures and dated interfaces. **SwimMeet** brings meet management into the modern era with a GPU-accelerated UI powered by [`gpui-kit`](https://github.com/zed-industries/zed) and a high-performance Rust core — running natively on the laptops people actually bring on deck today (macOS, Linux, and Windows) without sacrificing compatibility with established federation standards.
+| parser | throughput |
+| --- | ---: |
+| this parser, full parse (typed model) | 199.6 MiB/s |
+| this parser, scan only | 1008 MiB/s |
+| TypeScript `@schroeer-haren/dsv`, schema-free / typed | 82.8 / 21.7 MiB/s |
+| Go `konrad2002/dsvparser` | 20.6 MiB/s, 37/142 files not supported |
 
-## Key Features
+So about 2.4x faster than the TS schema-free parser and ~9x faster than the
+typed TS and Go parsers. On an 8 MiB synthetic meldeliste: ~170 MiB/s full
+parse with 810 allocations total, scan-only ~800 MiB/s, decode ~15 GiB/s.
 
-* **True Cross-Platform Native App:** Run smoothly on macOS, Linux, or Windows — no VMs, Wine wrappers, or Windows-only lock-in on site.
-* **GPU-Accelerated Rust UI (`gpui-kit`):** Responsive, low-latency interface built for speed and clarity during live meets.
-* **Full Format Interoperability:** Import, validate, and parse **DSV8**, **LENEX** (`.lef` / `.lxf`), and **SDIF** swim meet exchange formats, with lenient best-effort parsing and structured diagnostics instead of panics on bad input.
-* **Reliable Core:** Written in Rust for memory safety, predictable performance, and zero runtime overhead when processing large entry lists and live results.
+Raw data and charts: `bench/results/` (CSV + SVG). Full perf log, including
+ideas I measured and rejected: `crates/meet-core/PERF.md`.
 
-## Supported Formats
+## Architecture
 
-| Format | Import | Export | Notes |
-| :--- | :---: | :---: | :--- |
-| **DSV8** | ✅ | 🚧 | German Swimming Federation (DSV) line-based standard |
-| **LENEX** | 🚧 | 🚧 | European Aquatics / LEN XML standard (`.lef`, `.lxf`) |
-| **SDIF** | 🚧 | 🚧 | US Swimming (SDIF / Hy-Tek) record format |
+- `Codec::parse<'a>(&'a [u8], &ParseOptions) -> Result<ParseReport<'a>, ParseError>`.
+  Input must be UTF-8; legacy Windows-1252 files are decoded by the caller
+  (`decode_input`, zero-copy when the input is already UTF-8).
+- Model fields are `Cow<'a, str>` borrowed from the input. `Cow` instead of
+  plain `&'a str` because the GUI stores `Meet<'static>` in app state.
+- Single pass over the input: memchr for line breaks, one byte loop per line
+  for record type + `;`-separated fields, fn-pointer dispatch on the record
+  keyword, FxHash lookup maps.
+- All vecs/maps are pre-sized from a line-count pre-pass, so nothing reallocs
+  or rehashes mid-parse.
+- Bad input produces diagnostics (code + byte span + line:col), not panics.
+  Lenient mode collects all of them; strict mode fails on the first error.
+- 20 tests including garbage-input-never-panics; clippy pedantic is clean.
 
-## AI Usage
-All parsing in `meet-core` is 100% self-written without use of any coding agents.
-
-## Getting Started
-
-### Prerequisites
-
-* [Rust](https://www.rust-lang.org/tools/install) — the toolchain is pinned via `rust-toolchain.toml`, so `rustup` picks the right one automatically.
-* Platform-specific graphics dependencies required by `gpui-kit` (Metal on macOS, Vulkan/X11 on Linux, DirectX on Windows).
-
-### Build & Run
+## Run
 
 ```bash
-git clone https://github.com/your-username/swim-meet.git
-cd swim-meet
-
-# Launch the GUI app
-cargo run -p meet-gui --release
-
-# Or run the CLI demo against the sample meet model
-cargo run -p meet-cli
-
-# Run the core test suite
 cargo test -p meet-core
+cargo bench -p meet-core --bench parse_bench   # criterion benches
+cargo run -p meet-cli -- crates/meet-core/fixtures/2025-01-04-Meppen-SVHaren-Me.dsv7
 ```
 
-## Workspace Layout
+Cross-parser comparison harness (Rust vs TS vs Go, writes CSV that
+`bench/plot.py` turns into SVG charts): see `bench/README.md`.
+
+## Layout
 
 ```
-├── assets/logo.svg      # App logo — embedded into the GUI binary, source for the OS app icon
-└── crates
-    ├── meet-core        # Handwritten parsing/model core: DSV8, LENEX, SDIF codecs + diagnostics
-    ├── meet-gui         # gpui-kit desktop app (sidebar, modules, branding)
-    └── meet-cli         # Command-line entry point for the core
+crates/meet-core   # model + codecs (DSV8 complete, LENEX/SDIF stubs)
+crates/meet-cli    # CLI
+crates/meet-gui    # gpui-kit desktop app
+bench/             # cross-parser benchmark harness + results
 ```
-
-## Branding
-
-The logo lives in [`assets/logo.svg`](assets/logo.svg) and is embedded into the GUI binary at compile time, so in-app rendering never depends on the working directory. To ship your own artwork, replace that one file and rebuild; derive the macOS `.icns`, Windows `.ico`, and Linux desktop-entry icons from it at packaging time.

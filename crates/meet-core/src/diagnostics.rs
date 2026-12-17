@@ -66,9 +66,9 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// Collects diagnostics during a parse. Line starts are computed lazily with
-/// `memchr` on the first diagnostic (clean parses never pay for the scan), so
-/// converting any byte offset to line:column is a binary search.
+/// Collects diagnostics during a parse. Line starts are computed lazily on
+/// the first diagnostic, so offset -> line:column is a binary search over a
+/// table that clean parses never build.
 pub struct DiagnosticCollector<'a> {
     input: &'a [u8],
     line_starts: std::cell::OnceCell<Vec<usize>>,
@@ -98,12 +98,15 @@ impl<'a> DiagnosticCollector<'a> {
         }
     }
 
+    /// Push a diagnostic. `message` is a closure so it's only built when
+    /// there's still room under the cap — garbage input shouldn't allocate
+    /// per dropped diagnostic.
     pub fn push(
         &mut self,
         severity: Severity,
         span: Span,
         code: &'static str,
-        message: impl Into<String>,
+        message: impl FnOnce() -> String,
     ) {
         if self.diagnostics.len() >= self.max {
             self.truncated += 1;
@@ -116,7 +119,7 @@ impl<'a> DiagnosticCollector<'a> {
             line,
             column,
             code,
-            message: message.into(),
+            message: message(),
         });
     }
 

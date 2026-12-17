@@ -16,9 +16,8 @@ use crate::model::{EntryId, EntrySubject, Meet, Split, SwimTime, Course, Timing}
 impl<'a> Parser<'a> {
     // ----- result records ----------------------------------------------------
 
-    pub(super) fn handle_personenergebnis(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_personenergebnis(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID des Schwimmers")
         else {
@@ -62,16 +61,15 @@ impl<'a> Parser<'a> {
         let Some(event_id) = self.event_by_key(wk, kind, Self::span(base, rel3, art_raw)) else {
             return;
         };
-        let entry = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
     }
 
     /// PNERGEBNIS (Wettkampfergebnisliste): athlete and club are inline.
-    pub(super) fn handle_pnergebnis(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_pnergebnis(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, wk)) = self.require_u16(&mut f, base, end, "Wettkampfnr.") else {
             return;
         };
@@ -156,16 +154,15 @@ impl<'a> Parser<'a> {
             return;
         };
         let _ = (rel, ext_raw);
-        let entry = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Athlete(athlete_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
     }
 
     /// STERGEBNIS (Wettkampfergebnisliste): relay and club are inline.
-    pub(super) fn handle_stergebnis(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_stergebnis(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, wk)) = self.require_u16(&mut f, base, end, "Wettkampfnr.") else {
             return;
         };
@@ -226,16 +223,15 @@ impl<'a> Parser<'a> {
             return;
         };
         let _ = (rel, ext_raw);
-        let entry = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
     }
 
     /// STAFFELERGEBNIS (Vereinsergebnisliste): keyed by Staffel-ID.
-    pub(super) fn handle_staffelergebnis(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_staffelergebnis(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID der Staffel")
         else {
@@ -286,15 +282,14 @@ impl<'a> Parser<'a> {
         let Some(event_id) = self.event_by_key(wk, kind, Self::span(base, rel3, art_raw)) else {
             return;
         };
-        let entry = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
+        let (entry, _) = self.entry_for(EntrySubject::Relay(relay_id), event_id, SwimTime { millis: 0 });
         let status = self.status_from_grund(grund, bemerkung, Span::new(base, end));
         let final_time = (endzeit.millis > 0).then_some(endzeit);
         self.push_result(entry, wid, platz, status, final_time, Span::new(base, end));
     }
 
-    pub(super) fn handle_pnzwischenzeit(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_pnzwischenzeit(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID des Schwimmers")
         else {
@@ -330,7 +325,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("PNZWISCHENZEIT: no entry for swimmer {ext} in Wettkampf {wk}"),
+                || format!("PNZWISCHENZEIT: no entry for swimmer {ext} in Wettkampf {wk}"),
             );
             return;
         };
@@ -342,9 +337,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_stzwischenzeit(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_stzwischenzeit(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) =
             self.require_u32(&mut f, base, end, "Veranstaltungs-ID der Staffel")
         else {
@@ -387,7 +381,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("STZWISCHENZEIT: no entry for Staffel {ext} in Wettkampf {wk}"),
+                || format!("STZWISCHENZEIT: no entry for Staffel {ext} in Wettkampf {wk}"),
             );
             return;
         };
@@ -403,13 +397,13 @@ impl<'a> Parser<'a> {
     /// (wk, art, [leg], sign, reaction).
     pub(super) fn handle_reaction(
         &mut self,
-        body: &'a [u8],
+        line: &'a [u8],
+        mut f: Fields<'a>,
         base: usize,
         is_person: bool,
         record: &'static str,
     ) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+        let end = base + line.len();
         let Some((rel, ext_raw, ext)) = self.require_u32(
             &mut f,
             base,
@@ -472,7 +466,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("{record}: no entry for Wettkampf {wk}"),
+                || format!("{record}: no entry for Wettkampf {wk}"),
             );
             return;
         };
@@ -491,7 +485,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(eof, eof),
                 "DSV8_MISSING_FORMAT",
-                "FORMAT element is missing",
+                || "FORMAT element is missing".to_string(),
             );
         }
         if !self.seen_dateiende {
@@ -499,7 +493,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(eof, eof),
                 "DSV8_MISSING_DATEIENDE",
-                "DATEIENDE element is missing",
+                || "DATEIENDE element is missing".to_string(),
             );
         }
         if self.strict && self.diags.has_errors() {

@@ -42,7 +42,7 @@ static GLOBAL: CountingAlloc = CountingAlloc;
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 
-use meet_core::codecs::common::{decode_input, split_record_type, Fields, Lines};
+use meet_core::codecs::common::{decode_input, Lines, Record};
 use meet_core::codecs::dsv8::Dsv8;
 use meet_core::codecs::{Codec, ParseOptions, SourceEncoding};
 
@@ -144,7 +144,7 @@ fn gen_meldeliste(target: usize) -> Vec<u8> {
         let _ = writeln!(out, "TRAINER:{t};{}, M;", person_name(&mut rng));
     }
     for k in 1..=60u32 {
-        let _ = writeln!(out, "KARIMELDUNG:{k};{}, WKR;{}", person_name(&mut rng), rng.pick(GENDERS));
+        let _ = writeln!(out, "KARIMELDUNG:{k};{};WKR;{}", person_name(&mut rng), rng.pick(GENDERS));
         for a in 1..=2u16 {
             let _ = writeln!(out, "KARIABSCHNITT:{k};{a};;");
         }
@@ -161,8 +161,10 @@ fn gen_meldeliste(target: usize) -> Vec<u8> {
             "PNMELDUNG:{name};{dsv};{ext};{gender};{jg};;{trainer};GER;;;"
         );
         let starts = 4 + rng.below(5);
-        for _ in 0..starts {
-            let wk = 1 + rng.below(140);
+        // distinct Wettkampfnummern per athlete: no duplicate entries
+        let base = 1 + rng.below(141 - starts);
+        for s in 0..starts {
+            let wk = base + s;
             let _ = writeln!(out, "STARTPN:{ext};{wk};{};", fmt_time(&mut rng));
         }
         if ext.is_multiple_of(50) {
@@ -269,8 +271,8 @@ fn bench_scan(bytes: &[u8]) -> usize {
     let input = text.as_bytes();
     let mut n = 0usize;
     for (_off, line) in Lines::new(input) {
-        if let Some((_rt, _colon, body)) = split_record_type(line) {
-            n += 1 + Fields::new(body).count();
+        if let Some((_rt, fields)) = Record::new(line).split() {
+            n += 1 + fields.count();
         }
     }
     n

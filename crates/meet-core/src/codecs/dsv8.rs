@@ -5,14 +5,11 @@
 //! Line structure: `RECORDTYPE:field;field;...` — the record type is the
 //! keyword before the first `:` (e.g. `WETTKAMPF`, `VEREIN`, `PNERGEBNIS`),
 //! the rest is a `;`-separated field list. Fields are positional: optional
-//! attributes still occupy their slot (empty between `;`). Leading/trailing
-//! whitespace inside a field is allowed and trimmed. Lines starting with
-//! `(*` are comments; `DATEIENDE` (no colon) must be the last element.
+//! attributes still occupy their slot (empty between `;`). Lines starting
+//! with `(*` are comments; `DATEIENDE` (no colon) must be the last element.
 //!
-//! The parser never panics on arbitrary input and never allocates per field:
-//! scanning runs on `&[u8]` slices of the decoded text (itself zero-copy for
-//! valid UTF-8), and strings are materialized only when a record is stored
-//! into the model arenas. All problems are reported as [`Diagnostic`]s.
+//! The parser works on `&[u8]` slices of the input and reports all problems
+//! as [`Diagnostic`]s instead of panicking.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 
@@ -40,11 +37,11 @@ use crate::model::{
     Timing, DqCode,
 };
 
-/// Lookup maps in the parser use the fast `FxHash` hasher (integer/tuple keys).
+/// Lookup maps use the `FxHash` hasher (keys are small ints/tuples).
 type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
 
 /// A record handler: `(body, absolute offset of body start)`.
-type Handler<'a> = fn(&mut Parser<'a>, &'a [u8], usize);
+type Handler<'a> = fn(&mut Parser<'a>, &'a [u8], Fields<'a>, usize);
 
 /// The list type named by the mandatory `FORMAT:<list type>;<version>;` record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,13 +309,13 @@ fn parse_swim_time(raw: &[u8]) -> Option<SwimTime> {
     swim_time_to_millis(raw).map(|millis| SwimTime { millis })
 }
 
-/// Borrow a field as `&str`. The whole input was validated as UTF-8 up front,
-/// so this cannot fail; `unwrap_or("")` is panic-free insurance regardless.
+/// Borrow a field as `&str`. The input was validated as UTF-8 up front, so
+/// this can't fail; `unwrap_or("")` keeps it panic-free regardless.
 fn to_str(raw: &[u8]) -> &str {
     std::str::from_utf8(raw.trim_ascii()).unwrap_or("")
 }
 
-/// Borrow a field as `Cow::Borrowed` text for the model arenas (zero-copy).
+/// Borrow a field as text for the model (no copy).
 fn text(raw: &[u8]) -> Cow<'_, str> {
     Cow::Borrowed(to_str(raw))
 }
@@ -397,7 +394,7 @@ struct AthleteInput<'a> {
     birth_year: u16,
     age_class: Option<Cow<'a, str>>,
     gender: Gender,
-    nationalities: Vec<[u8; 3]>,
+    nationalities: [Option<[u8; 3]>; 3],
     coach_id: Option<CoachId>,
 }
 
@@ -425,7 +422,7 @@ impl Codec for Dsv8 {
                     Severity::Error,
                     Span::new(pos, (pos + 1).min(input.len())),
                     "DSV8_NOT_UTF8",
-                    "input is not valid UTF-8; decode legacy encodings with decode_input(.., SourceEncoding) first",
+                    || "input is not valid UTF-8; decode legacy encodings with decode_input(.., SourceEncoding) first".to_string(),
                 );
                 return Err(ParseError {
                     diagnostics: diags.into_vec(),
@@ -433,6 +430,11 @@ impl Codec for Dsv8 {
             }
         };
         let diags = DiagnosticCollector::new(text.as_bytes(), options.max_diagnostics);
+        // Count lines once up front so the vecs/maps are sized before the
+        // parse and don't grow mid-loop. `entries` can be one per line; the
+        // entity arenas get a quarter of that.
+        let line_hint = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
+        let entity_hint = line_hint / 4 + 8;
         let parser = Parser {
             lines: Lines::new(text.as_bytes()),
             input: text,
@@ -452,33 +454,33 @@ impl Codec for Dsv8 {
             contact: None,
             entry_deadline: None,
             notes: None,
-            sessions: Vec::new(),
-            session_by_number: FxMap::default(),
-            events: Vec::new(),
-            event_session: Vec::new(),
-            event_by_key: FxMap::default(),
-            event_by_number: FxMap::default(),
-            clubs: Vec::new(),
-            club_by_kennzahl: FxMap::default(),
-            athletes: Vec::new(),
-            athlete_by_ext: FxMap::default(),
-            athlete_by_dsv: FxMap::default(),
-            coaches: Vec::new(),
-            coach_by_ext: FxMap::default(),
-            officials: Vec::new(),
-            official_by_ext: FxMap::default(),
-            relays: Vec::new(),
-            relay_by_ext: FxMap::default(),
-            entries: Vec::new(),
-            entry_by_key: FxMap::default(),
-            results: Vec::new(),
-            result_by_key: FxMap::default(),
-            pending_splits: Vec::new(),
-            pending_reactions: Vec::new(),
-            fees: Vec::new(),
-            ratings: Vec::new(),
-            required_times: Vec::new(),
-            judges: Vec::new(),
+            sessions: Vec::with_capacity(8),
+            session_by_number: FxMap::with_capacity_and_hasher(8, FxBuildHasher::default()),
+            events: Vec::with_capacity(entity_hint),
+            event_session: Vec::with_capacity(entity_hint),
+            event_by_key: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            event_by_number: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            clubs: Vec::with_capacity(entity_hint),
+            club_by_kennzahl: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            athletes: Vec::with_capacity(entity_hint),
+            athlete_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            athlete_by_dsv: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            coaches: Vec::with_capacity(entity_hint),
+            coach_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            officials: Vec::with_capacity(entity_hint),
+            official_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            relays: Vec::with_capacity(entity_hint),
+            relay_by_ext: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            entries: Vec::with_capacity(line_hint),
+            entry_by_key: FxMap::with_capacity_and_hasher(line_hint, FxBuildHasher::default()),
+            results: Vec::with_capacity(entity_hint),
+            result_by_key: FxMap::with_capacity_and_hasher(entity_hint, FxBuildHasher::default()),
+            pending_splits: Vec::with_capacity(entity_hint),
+            pending_reactions: Vec::with_capacity(entity_hint),
+            fees: Vec::with_capacity(entity_hint),
+            ratings: Vec::with_capacity(entity_hint),
+            required_times: Vec::with_capacity(entity_hint),
+            judges: Vec::with_capacity(entity_hint),
         };
         parser.run()
     }
@@ -575,7 +577,7 @@ impl<'a> Parser<'a> {
                     Severity::Error,
                     Self::span(base, rel, raw),
                     "DSV8_MISSING_FIELD",
-                    format!("required field {name} is empty"),
+                    || format!("required field {name} is empty"),
                 );
                 None
             }
@@ -584,7 +586,7 @@ impl<'a> Parser<'a> {
                     Severity::Error,
                     Span::new(end, end),
                     "DSV8_MISSING_FIELD",
-                    format!("required field {name} is missing"),
+                    || format!("required field {name} is missing"),
                 );
                 None
             }
@@ -607,7 +609,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "{name} {:?} is not {what}",
                     String::from_utf8_lossy(raw.trim_ascii())
                 ),
@@ -644,7 +646,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "{name} {:?} is not {what}",
                     String::from_utf8_lossy(raw.trim_ascii())
                 ),
@@ -681,7 +683,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     Self::span(base, rel, extra),
                     "DSV8_EXTRA_FIELD",
-                    format!(
+                    || format!(
                         "{record}: unexpected extra field {:?}",
                         String::from_utf8_lossy(extra.trim_ascii())
                     ),
@@ -690,12 +692,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Read the three optional Nationalität fields.
-    fn read_nationalities(&mut self, fields: &mut Fields) -> Vec<[u8; 3]> {
-        let mut out = Vec::new();
-        for name in ["Nationalität 1", "Nationalität 2", "Nationalität 3"] {
+    /// Read the three optional Nationalität fields into an inline array.
+    fn read_nationalities(&mut self, fields: &mut Fields) -> [Option<[u8; 3]>; 3] {
+        let mut out = [None, None, None];
+        for (slot, name) in out
+            .iter_mut()
+            .zip(["Nationalität 1", "Nationalität 2", "Nationalität 3"])
+        {
             if let Some((_, raw)) = self.optional(fields, name) {
-                out.push(wa3(raw));
+                *slot = Some(wa3(raw));
             }
         }
         out
@@ -743,7 +748,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 span,
                 "DSV8_UNKNOWN_REF",
-                format!("unknown Wettkampfnr. {number}"),
+                || format!("unknown Wettkampfnr. {number}"),
             );
             None
         }
@@ -755,7 +760,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 span,
                 "DSV8_UNKNOWN_REF",
-                format!("unknown Wettkampf {number} ({kind:?})"),
+                || format!("unknown Wettkampf {number} ({kind:?})"),
             );
             None
         }
@@ -767,7 +772,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 span,
                 "DSV8_UNKNOWN_REF",
-                format!("unknown Veranstaltungs-ID des Schwimmers {ext}"),
+                || format!("unknown Veranstaltungs-ID des Schwimmers {ext}"),
             );
             None
         }
@@ -779,7 +784,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 span,
                 "DSV8_UNKNOWN_REF",
-                format!("unknown Veranstaltungs-ID der Staffel {ext}"),
+                || format!("unknown Veranstaltungs-ID der Staffel {ext}"),
             );
             None
         }
@@ -794,47 +799,51 @@ impl<'a> Parser<'a> {
         parent: Cow<'a, str>,
         billing: Option<Cow<'a, str>>,
     ) -> ClubId {
-        if let Some(&id) = self.club_by_kennzahl.get(&kennzahl) {
-            return id;
+        match self.club_by_kennzahl.entry(kennzahl) {
+            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let id = ClubId(self.clubs.len() as u32);
+                self.clubs.push(Club {
+                    id,
+                    code,
+                    name,
+                    nation,
+                    parent,
+                    billing,
+                });
+                e.insert(id);
+                id
+            }
         }
-        let id = ClubId(self.clubs.len() as u32);
-        self.clubs.push(Club {
-            id,
-            code,
-            name,
-            nation,
-            parent,
-            billing,
-        });
-        self.club_by_kennzahl.insert(kennzahl, id);
-        id
     }
 
     /// Insert a new athlete (or return the existing one for the same
     /// Veranstaltungs-ID).
     fn upsert_athlete(&mut self, input: AthleteInput<'a>) -> AthleteId {
-        if let Some(&id) = self.athlete_by_ext.get(&input.ext_id) {
-            return id;
+        match self.athlete_by_ext.entry(input.ext_id) {
+            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let id = AthleteId(self.athletes.len() as u32);
+                self.athletes.push(Athlete {
+                    id,
+                    club_id: input.club_id,
+                    dsv_id: input.dsv_id,
+                    start_no: input.ext_id,
+                    first_name: input.first_name,
+                    last_name: input.last_name,
+                    birth_year: input.birth_year,
+                    age_class: input.age_class,
+                    gender: input.gender,
+                    nationalities: input.nationalities,
+                    coach_id: input.coach_id,
+                });
+                e.insert(id);
+                if input.dsv_id != 0 {
+                    self.athlete_by_dsv.insert(input.dsv_id, id);
+                }
+                id
+            }
         }
-        let id = AthleteId(self.athletes.len() as u32);
-        self.athletes.push(Athlete {
-            id,
-            club_id: input.club_id,
-            dsv_id: input.dsv_id,
-            start_no: input.ext_id,
-            first_name: input.first_name,
-            last_name: input.last_name,
-            birth_year: input.birth_year,
-            age_class: input.age_class,
-            gender: input.gender,
-            nationalities: input.nationalities,
-            coach_id: input.coach_id,
-        });
-        self.athlete_by_ext.insert(input.ext_id, id);
-        if input.dsv_id != 0 {
-            self.athlete_by_dsv.insert(input.dsv_id, id);
-        }
-        id
     }
 
     fn upsert_relay(
@@ -846,40 +855,51 @@ impl<'a> Parser<'a> {
         max_age: Option<Cow<'a, str>>,
         name: Option<Cow<'a, str>>,
     ) -> RelayId {
-        if let Some(&id) = self.relay_by_ext.get(&ext_id) {
-            return id;
+        match self.relay_by_ext.entry(ext_id) {
+            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let id = RelayId(self.relays.len() as u32);
+                self.relays.push(Relay {
+                    id,
+                    team_number,
+                    external_id: ext_id,
+                    name,
+                    rating_class,
+                    min_age,
+                    max_age,
+                    members: Vec::new(),
+                });
+                e.insert(id);
+                id
+            }
         }
-        let id = RelayId(self.relays.len() as u32);
-        self.relays.push(Relay {
-            id,
-            team_number,
-            external_id: ext_id,
-            name,
-            rating_class,
-            min_age,
-            max_age,
-            members: Vec::new(),
-        });
-        self.relay_by_ext.insert(ext_id, id);
-        id
     }
 
-    /// Find or create the entry for (subject, event).
-    fn entry_for(&mut self, subject: EntrySubject, event_id: EventId, seed: SwimTime) -> EntryId {
+    /// Find or create the entry for (subject, event). Returns the id and
+    /// whether it already existed.
+    fn entry_for(
+        &mut self,
+        subject: EntrySubject,
+        event_id: EventId,
+        seed: SwimTime,
+    ) -> (EntryId, bool) {
         let key = (subject, event_id);
-        if let Some(&id) = self.entry_by_key.get(&key) {
-            return id;
+        // entry() hashes the key once; get()+insert() would hash it twice
+        match self.entry_by_key.entry(key) {
+            std::collections::hash_map::Entry::Occupied(e) => (*e.get(), true),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let id = EntryId(self.entries.len() as u32);
+                self.entries.push(Entry {
+                    id,
+                    event_id,
+                    subject,
+                    seed_time: seed,
+                    heat_lane: None,
+                });
+                e.insert(id);
+                (id, false)
+            }
         }
-        let id = EntryId(self.entries.len() as u32);
-        self.entries.push(Entry {
-            id,
-            event_id,
-            subject,
-            seed_time: seed,
-            heat_lane: None,
-        });
-        self.entry_by_key.insert(key, id);
-        id
     }
 
     fn push_result(
@@ -901,17 +921,20 @@ impl<'a> Parser<'a> {
             splits: Vec::new(),
         };
         let key = (entry, rating_id);
-        if let Some(&idx) = self.result_by_key.get(&key) {
-            self.diags.push(
-                Severity::Warning,
-                span,
-                "DSV8_DUPLICATE_RESULT",
-                format!("duplicate result for entry {entry:?} rating {rating_id}; replacing"),
-            );
-            self.results[idx] = rec;
-        } else {
-            self.result_by_key.insert(key, self.results.len());
-            self.results.push(rec);
+        match self.result_by_key.entry(key) {
+            std::collections::hash_map::Entry::Occupied(e) => {
+                self.diags.push(
+                    Severity::Warning,
+                    span,
+                    "DSV8_DUPLICATE_RESULT",
+                    || format!("duplicate result for entry {entry:?} rating {rating_id}; replacing"),
+                );
+                self.results[*e.get()] = rec;
+            }
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(self.results.len());
+                self.results.push(rec);
+            }
         }
     }
 
@@ -934,7 +957,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     span,
                     "DSV8_INVALID_FIELD",
-                    format!(
+                    || format!(
                         "unknown Grund der Nichtwertung {:?}; treating as official",
                         String::from_utf8_lossy(other)
                     ),
@@ -957,11 +980,12 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(offset, offset + line.len()),
                 "DSV8_CONTENT_AFTER_DATEIENDE",
-                "record after DATEIENDE is ignored",
+                || "record after DATEIENDE is ignored".to_string(),
             );
             return;
         }
-        let Some((raw_rt, colon, body)) = common::split_record_type(line) else {
+        // Split the line into record type + field iterator.
+        let Some((raw_rt, fields)) = common::Record::new(line).split() else {
             if trimmed.eq_ignore_ascii_case(b"DATEIENDE") {
                 self.seen_dateiende = true;
             } else {
@@ -969,7 +993,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     Span::new(offset, offset + line.len()),
                     "DSV8_MALFORMED_LINE",
-                    format!(
+                    || format!(
                         "line without record colon: {:?}",
                         String::from_utf8_lossy(trimmed)
                     ),
@@ -982,6 +1006,7 @@ impl<'a> Parser<'a> {
             self.seen_dateiende = true;
             return;
         }
+        let colon = raw_rt.len();
         if !self.seen_format {
             if rt.eq_ignore_ascii_case(b"FORMAT") {
                 self.seen_format = true;
@@ -990,13 +1015,12 @@ impl<'a> Parser<'a> {
                     Severity::Error,
                     Span::new(offset, offset + colon),
                     "DSV8_FORMAT_NOT_FIRST",
-                    "the first element of the file must be FORMAT",
+                    || "the first element of the file must be FORMAT".to_string(),
                 );
             }
         }
-        let base = offset + colon + 1;
-        // Single pass over the known record-type constants: resolves the
-        // handler and the record id (for the per-list ALLOWED bitmask).
+        let base = offset;
+        // Match the record keyword to its handler + id (for the ALLOWED bitmask).
         let (id, handler): (u8, Handler<'a>) = match rt {
             b"FORMAT" => (R_FORMAT, Self::handle_format),
             b"ERZEUGER" => (R_ERZEUGER, Self::handle_erzeuger),
@@ -1021,8 +1045,8 @@ impl<'a> Parser<'a> {
             b"KARIMELDUNG" => (R_KARIMELDUNG, Self::handle_karimeldung),
             b"KARIABSCHNITT" => (R_KARIABSCHNITT, Self::handle_kariabschnitt),
             b"TRAINER" => (R_TRAINER, Self::handle_trainer),
-            b"PNMELDUNG" => (R_PNMELDUNG, |p, b, base| p.handle_person_record(b, base, true)),
-            b"PERSON" => (R_PERSON, |p, b, base| p.handle_person_record(b, base, false)),
+            b"PNMELDUNG" => (R_PNMELDUNG, |p, l, f, base| p.handle_person_record(l, f, base, true)),
+            b"PERSON" => (R_PERSON, |p, l, f, base| p.handle_person_record(l, f, base, false)),
             b"HANDICAP" => (R_HANDICAP, Self::handle_handicap),
             b"STARTPN" => (R_STARTPN, Self::handle_startpn),
             b"STMELDUNG" | b"STAFFEL" => (R_STAFFEL_DEF, Self::handle_staffel_def),
@@ -1035,14 +1059,14 @@ impl<'a> Parser<'a> {
             b"STAFFELERGEBNIS" => (R_STAFFELERGEBNIS, Self::handle_staffelergebnis),
             b"PNZWISCHENZEIT" => (R_PNZWISCHENZEIT, Self::handle_pnzwischenzeit),
             b"STZWISCHENZEIT" => (R_STZWISCHENZEIT, Self::handle_stzwischenzeit),
-            b"PNREAKTION" => (R_PNREAKTION, |p, b, base| p.handle_reaction(b, base, true, "PNREAKTION")),
-            b"STABLOESE" => (R_STABLOESE, |p, b, base| p.handle_reaction(b, base, false, "STABLOESE")),
+            b"PNREAKTION" => (R_PNREAKTION, |p, l, f, base| p.handle_reaction(l, f, base, true, "PNREAKTION")),
+            b"STABLOESE" => (R_STABLOESE, |p, l, f, base| p.handle_reaction(l, f, base, false, "STABLOESE")),
             _ => {
                 self.diags.push(
                     Severity::Warning,
                     Span::new(offset, offset + colon),
                     "DSV8_UNKNOWN_RECORD",
-                    format!("unknown record type {:?}", String::from_utf8_lossy(rt)),
+                    || format!("unknown record type {:?}", String::from_utf8_lossy(rt)),
                 );
                 return;
             }
@@ -1054,13 +1078,13 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(offset, offset + colon),
                 "DSV8_UNEXPECTED_RECORD",
-                format!(
+                || format!(
                     "record {} is not part of a {} list",
                     String::from_utf8_lossy(rt),
                     list.label()
                 ),
             );
         }
-        handler(self, body, base);
+        handler(self, line, fields, base);
     }
 }

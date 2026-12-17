@@ -1,0 +1,9 @@
+{
+  "name": "swim-meet-bench-compare",
+  "private": true,
+  "type": "module",
+  "description": "Cross-parser benchmark harness (TypeScript side) for the DSV parser comparison — see bench/README.md",
+  "devDependencies": {
+    "tsx": "^4.23.1"
+  }
+}

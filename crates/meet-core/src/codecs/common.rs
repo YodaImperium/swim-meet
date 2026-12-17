@@ -1,5 +1,5 @@
-//! Byte-level primitives shared by the line-based codecs (DSV8, SDIF).
-//! Hot-loop helpers: they operate on slices and never allocate.
+//! Byte-level helpers shared by the line-based codecs (DSV8, SDIF).
+//! Everything here works on slices and doesn't allocate.
 
 use std::borrow::Cow;
 use std::hash::{Hasher, BuildHasherDefault};
@@ -8,8 +8,8 @@ use chrono::{NaiveDate, NaiveTime};
 
 use super::SourceEncoding;
 
-/// FxHash-style hasher: fast, non-cryptographic, well suited to the small
-/// integer/tuple keys the parsers use in their lookup maps.
+/// FxHash-style hasher. Fast, not cryptographic; fine for the small int keys
+/// used in the parser's lookup maps.
 pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
 
 #[derive(Debug, Default)]
@@ -49,11 +49,9 @@ impl Hasher for FxHasher {
     }
 }
 
-/// Decode raw file bytes into text according to the source encoding.
-///
-/// `Auto` (the default) is zero-copy when the input is valid UTF-8: it
-/// returns a borrowed slice. Legacy Windows-1252 files are decoded in one
-/// pass. A UTF-8 BOM is stripped in every mode.
+/// Decode raw file bytes into text. `Auto` (the default) borrows the input
+/// as-is when it's valid UTF-8 and falls back to a Windows-1252 decode
+/// otherwise. A UTF-8 BOM is stripped in every mode.
 #[must_use]
 pub fn decode_input(input: &[u8], encoding: SourceEncoding) -> Cow<'_, str> {
     let input = if input.starts_with(b"\xEF\xBB\xBF") {
@@ -123,48 +121,79 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
-/// Split a record line at the first `:` into
-/// `(record-type keyword, byte offset of the ':', rest of line after ':')`.
-/// Returns `None` for lines without a `:` (e.g. `DATEIENDE`).
-#[must_use]
-pub fn split_record_type(line: &[u8]) -> Option<(&[u8], usize, &[u8])> {
-    let colon = memchr::memchr(b':', line)?;
-    Some((&line[..colon], colon, &line[colon + 1..]))
+/// A record line. Record type and fields are split in a single byte loop
+/// over the line (lines are short, so per-separator `memchr` calls lose).
+///
+/// Only the first `:` separates the record type from the body; later `:`
+/// are data (times like `00:01:44,89` contain colons).
+pub struct Record<'a> {
+    line: &'a [u8],
 }
 
-/// Iterator over the `;`-separated fields of a record body (the part after
-/// the record-type colon), yielding `(byte offset within the body, field)`.
+impl<'a> Record<'a> {
+    #[must_use]
+    pub fn new(line: &'a [u8]) -> Self {
+        Self { line }
+    }
+
+    /// Split off the record-type keyword, returning it together with a field
+    /// iterator over the body. Returns `None` for lines without a record
+    /// colon (e.g. `DATEIENDE`) or with a `;` before the first `:`.
+    #[must_use]
+    pub fn split(self) -> Option<(&'a [u8], Fields<'a>)> {
+        let line = self.line;
+        for (i, &b) in line.iter().enumerate() {
+            match b {
+                b':' => {
+                    return Some((
+                        &line[..i],
+                        Fields {
+                            line,
+                            pos: i + 1,
+                            done: false,
+                        },
+                    ));
+                }
+                b';' => return None, // ';' before any ':' → not a record line
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+/// Iterator over the `;`-separated fields of a record body. Yields
+/// `(line-relative byte offset, field bytes)`.
 pub struct Fields<'a> {
     line: &'a [u8],
     pos: usize,
-}
-
-impl<'a> Fields<'a> {
-    #[must_use]
-    pub fn new(line: &'a [u8]) -> Self {
-        Self { line, pos: 0 }
-    }
+    done: bool,
 }
 
 impl<'a> Iterator for Fields<'a> {
     type Item = (usize, &'a [u8]);
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.pos > self.line.len() {
+        if self.done {
             return None;
         }
-
-        let start = self.pos;
-        let rest = &self.line[start..];
-
-        if let Some(rel) = memchr::memchr(b';', rest) {
-            let sep = start + rel;
-            self.pos = sep + 1;
-            Some((start, &self.line[start..sep]))
-        } else {
-            self.pos = self.line.len() + 1;
-            Some((start, rest))
+        let line = self.line;
+        let mut i = self.pos;
+        while i < line.len() {
+            if line[i] == b';' {
+                let start = self.pos;
+                self.pos = i + 1;
+                return Some((start, &line[start..i]));
+            }
+            i += 1;
         }
+        self.done = true;
+        if self.pos > line.len() {
+            return None;
+        }
+        let start = self.pos;
+        self.pos = line.len() + 1;
+        Some((start, &line[start..]))
     }
 }
 

@@ -13,9 +13,8 @@ use crate::model::{Event, EventId, Fee, Rating, RequiredTime, Session};
 impl<'a> Parser<'a> {
     // ----- header records --------------------------------------------------
 
-    pub(super) fn handle_format(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_format(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         self.seen_format = true;
 
         let Some((rel, raw)) = self.require(&mut f, base, end, "Listart") else {
@@ -27,7 +26,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Self::span(base, rel, raw),
                 "DSV8_UNKNOWN_LIST_TYPE",
-                format!("unknown Listart {:?}", String::from_utf8_lossy(raw.trim_ascii())),
+                || format!("unknown Listart {:?}", String::from_utf8_lossy(raw.trim_ascii())),
             ),
         }
 
@@ -43,24 +42,22 @@ impl<'a> Parser<'a> {
                 Severity::Info,
                 Self::span(base, rel, raw),
                 "DSV8_VERSION_MISMATCH",
-                format!("DSV standard version {version} != 8; continuing anyway"),
+                || format!("DSV standard version {version} != 8; continuing anyway"),
             );
         }
         self.expect_end(&mut f, base, "FORMAT");
     }
 
-    pub(super) fn handle_erzeuger(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_erzeuger(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let _software = self.require(&mut f, base, end, "Software");
         let _version = self.require(&mut f, base, end, "Version");
         let _contact = self.require(&mut f, base, end, "Kontakt");
         self.expect_end(&mut f, base, "ERZEUGER");
     }
 
-    pub(super) fn handle_veranstaltung(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_veranstaltung(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
 
         let Some((_, bezeichnung)) = self.require(&mut f, base, end, "Veranstaltungsbezeichnung")
         else {
@@ -92,9 +89,8 @@ impl<'a> Parser<'a> {
         self.timing = Some(timing);
     }
 
-    pub(super) fn handle_veranstaltungsort(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_veranstaltungsort(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some(contact) = self.read_contact(&mut f, base, end, false) else {
             return;
         };
@@ -104,7 +100,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_MISSING_FIELD",
-                "VERANSTALTUNGSORT: Ort and Land are required",
+                || "VERANSTALTUNGSORT: Ort and Land are required".to_string(),
             );
             return;
         }
@@ -112,24 +108,21 @@ impl<'a> Parser<'a> {
         self.venue = Some(contact);
     }
 
-    pub(super) fn handle_ausschreibungimnetz(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
+    pub(super) fn handle_ausschreibungimnetz(&mut self, _line: &'a [u8], mut f: Fields<'a>, base: usize) {
         let _url = self.optional(&mut f, "Internetadresse");
         self.expect_end(&mut f, base, "AUSSCHREIBUNGIMNETZ");
     }
 
-    pub(super) fn handle_veranstalter(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_veranstalter(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         if let Some((_, name)) = self.require(&mut f, base, end, "Name des Veranstalters") {
             self.organizer = text(name);
         }
         self.expect_end(&mut f, base, "VERANSTALTER");
     }
 
-    pub(super) fn handle_ausrichter(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_ausrichter(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, org)) = self.require(&mut f, base, end, "Name des Ausrichters") else {
             return;
         };
@@ -142,16 +135,14 @@ impl<'a> Parser<'a> {
         self.expect_end(&mut f, base, "AUSRICHTER");
     }
 
-    pub(super) fn handle_meldeadresse(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_meldeadresse(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let _contact = self.read_contact(&mut f, base, end, true);
         self.expect_end(&mut f, base, "MELDEADRESSE");
     }
 
-    pub(super) fn handle_meldeschluss(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_meldeschluss(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, date)) =
             self.require_value(&mut f, base, end, "Datum", parse_date, "a date TT.MM.JJJJ")
         else {
@@ -166,9 +157,8 @@ impl<'a> Parser<'a> {
         self.entry_deadline = Some((date, time));
     }
 
-    pub(super) fn handle_bankverbindung(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_bankverbindung(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let _bank = self.optional(&mut f, "Name der Bank");
         let _iban = self.require(&mut f, base, end, "IBAN");
         let _bic = self.optional(&mut f, "BIC");
@@ -176,25 +166,22 @@ impl<'a> Parser<'a> {
         self.expect_end(&mut f, base, "BANKVERBINDUNG");
     }
 
-    pub(super) fn handle_lastschrift(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
+    pub(super) fn handle_lastschrift(&mut self, _line: &'a [u8], mut f: Fields<'a>, base: usize) {
         let _hinweis = self.optional_value(&mut f, base, "Hinweis", parse_jn, "J or N");
         let _unterlassung = self.optional(&mut f, "Unterlassungswert");
         self.expect_end(&mut f, base, "LASTSCHRIFT");
     }
 
-    pub(super) fn handle_besonderes(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_besonderes(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         if let Some((_, raw)) = self.require(&mut f, base, end, "Anmerkungen") {
             self.notes = Some(text(raw));
         }
         self.expect_end(&mut f, base, "BESONDERES");
     }
 
-    pub(super) fn handle_nachweis(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_nachweis(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let _von =
             self.require_value(&mut f, base, end, "Nachweis von Datum", parse_date, "a date TT.MM.JJJJ");
         let _bis = self.optional_value(
@@ -212,7 +199,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "NACHWEIS: invalid Bahnlänge {:?}",
                     String::from_utf8_lossy(raw.trim_ascii())
                 ),
@@ -223,9 +210,8 @@ impl<'a> Parser<'a> {
 
     // ----- meet structure --------------------------------------------------
 
-    pub(super) fn handle_abschnitt(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_abschnitt(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
 
         let Some((_, _, number)) = self.require_u16(&mut f, base, end, "Abschnittsnr.") else {
             return;
@@ -260,7 +246,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(base, end),
                 "DSV8_DUPLICATE_SESSION",
-                format!("duplicate Abschnittsnr. {number}; keeping the first"),
+                || format!("duplicate Abschnittsnr. {number}; keeping the first"),
             );
             return;
         }
@@ -274,9 +260,8 @@ impl<'a> Parser<'a> {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub(super) fn handle_wettkampf(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_wettkampf(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
 
         let Some((_, _, number)) = self.require_u16(&mut f, base, end, "Wettkampfnr.") else {
             return;
@@ -331,7 +316,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     Self::span(base, rel, raw),
                     "DSV8_INVALID_FIELD",
-                    format!(
+                    || format!(
                         "invalid Zuordnung Bestenliste {:?}",
                         String::from_utf8_lossy(raw.trim_ascii())
                     ),
@@ -354,7 +339,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_INVALID_FIELD",
-                format!("Einzelstrecke {distance} exceeds 25000 m"),
+                || format!("Einzelstrecke {distance} exceeds 25000 m"),
             );
             return;
         }
@@ -363,7 +348,7 @@ impl<'a> Parser<'a> {
                 Severity::Error,
                 Span::new(base, end),
                 "DSV8_UNKNOWN_REF",
-                format!("WETTKAMPF {number}: unknown Abschnittsnr. {session_no}"),
+                || format!("WETTKAMPF {number}: unknown Abschnittsnr. {session_no}"),
             );
             return;
         }
@@ -372,7 +357,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, art_raw),
                 "DSV8_DUPLICATE_EVENT",
-                format!("duplicate Wettkampf {number} ({kind:?}); keeping the first"),
+                || format!("duplicate Wettkampf {number} ({kind:?}); keeping the first"),
             );
             return;
         }
@@ -383,7 +368,7 @@ impl<'a> Parser<'a> {
                     Severity::Warning,
                     Self::span(base, rel, art_raw),
                     "DSV8_DUPLICATE_EVENT",
-                    format!("Wettkampfnr. {number} reused for a different Wettkampfart"),
+                    || format!("Wettkampfnr. {number} reused for a different Wettkampfart"),
                 );
             }
         self.events.push(Event {
@@ -402,9 +387,8 @@ impl<'a> Parser<'a> {
         self.event_by_number.entry(number).or_insert(id);
     }
 
-    pub(super) fn handle_wertung(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_wertung(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, wk)) = self.require_u16(&mut f, base, end, "Wettkampfnr.") else {
             return;
         };
@@ -424,7 +408,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, klasse_raw),
                 "DSV8_INVALID_FIELD",
-                format!(
+                || format!(
                     "invalid Wertungsklasse {:?}",
                     String::from_utf8_lossy(klasse_raw.trim_ascii())
                 ),
@@ -456,9 +440,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_pflichtzeit(&mut self, body: &'a [u8], base: usize) {
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+    pub(super) fn handle_pflichtzeit(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
+        let end = base + line.len();
         let Some((_, _, wk)) = self.require_u16(&mut f, base, end, "Wettkampfnr.") else {
             return;
         };
@@ -497,7 +480,7 @@ impl<'a> Parser<'a> {
         });
     }
 
-    pub(super) fn handle_meldegeld(&mut self, body: &'a [u8], base: usize) {
+    pub(super) fn handle_meldegeld(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize) {
         const TYPES: &[&[u8]] = &[
             b"MELDEGELDPAUSCHALE",
             b"EINZELMELDEGELD",
@@ -507,8 +490,7 @@ impl<'a> Parser<'a> {
             b"TEILNEHMERMELDEGELD",
             b"ABSCHNITTSPAUSCHALE",
         ];
-        let mut f = Fields::new(body);
-        let end = base + body.len();
+        let end = base + line.len();
         let Some((rel, typ_raw)) = self.require(&mut f, base, end, "Meldegeld Typ") else {
             return;
         };
@@ -518,7 +500,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Self::span(base, rel, typ_raw),
                 "DSV8_INVALID_FIELD",
-                format!("unknown Meldegeld Typ {:?}", String::from_utf8_lossy(typ)),
+                || format!("unknown Meldegeld Typ {:?}", String::from_utf8_lossy(typ)),
             );
         }
         let Some((_, _, amount)) =
@@ -535,7 +517,7 @@ impl<'a> Parser<'a> {
                 Severity::Warning,
                 Span::new(base, end),
                 "DSV8_MISSING_FIELD",
-                "WKMELDEGELD requires a Wettkampfnr.",
+                || "WKMELDEGELD requires a Wettkampfnr.".to_string(),
             );
         }
         self.fees.push(Fee {

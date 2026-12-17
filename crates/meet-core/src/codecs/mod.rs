@@ -1,9 +1,9 @@
-//! File-format codecs. Each supported format implements [`Codec`]; all of them
-//! report problems through [`DiagnosticCollector`] and never panic on bad input.
+//! File-format codecs. Each supported format implements [`Codec`]; all of
+//! them report problems through [`DiagnosticCollector`] instead of panicking.
 //!
-//! Codecs parse UTF-8 text and return reports that borrow from the input
-//! (zero-copy). Raw file bytes in a legacy encoding are decoded by the caller
-//! with [`common::decode_input`] before parsing.
+//! Codecs take UTF-8 text and return reports that borrow from the input.
+//! Legacy-encoded raw bytes are decoded by the caller first, with
+//! [`common::decode_input`].
 
 pub mod common;
 pub mod dsv8;
@@ -17,8 +17,8 @@ use crate::model::Meet;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SourceEncoding {
     /// Detect per file (the default): valid UTF-8 (with optional BOM) is used
-    /// as-is — DSV Standard 8 files are UTF-8 — anything else is decoded as
-    /// legacy Windows-1252, as produced by older German meet software.
+    /// as-is (DSV8 files are UTF-8); anything else is decoded as legacy
+    /// Windows-1252, as produced by older German meet software.
     #[default]
     Auto,
     /// Legacy DSV format 7 files as produced by older meet software.
@@ -48,8 +48,7 @@ impl Default for ParseOptions {
 }
 
 /// The output of a successful (possibly lenient) parse. The [`Meet`] borrows
-/// its text from the input buffer (`Cow::Borrowed` slices — zero-copy);
-/// diagnostics own their message strings (they are the cold path).
+/// its text from the input buffer; diagnostics own their message strings.
 #[derive(Debug)]
 pub struct ParseReport<'a> {
     pub meet: Meet<'a>,
@@ -60,17 +59,14 @@ pub struct ParseReport<'a> {
 ///
 /// Contract for implementations:
 ///
-/// - **Never panic on arbitrary input.** Every problem is reported as a
-///   [`Diagnostic`]; fuzz tests should prove this.
-/// - **Zero-copy:** `input` must be UTF-8 text (for legacy encodings, decode
-///   first with [`common::decode_input`] and pass the decoded bytes). The
-///   returned report borrows from `input`; nothing is copied per field.
-/// - **Single pass** over the input bytes. The hot loop must not allocate per
-///   record beyond growing the output arenas.
-/// - **Lenient mode** (`options.strict == false`): return `Ok` with a
-///   best-effort [`Meet`] plus all diagnostics collected.
-/// - **Strict mode**: return `Err(ParseError)` on the first error-severity
-///   diagnostic, carrying everything collected so far.
+/// - Input must be UTF-8 text; the report borrows from it (no per-field
+///   copies). Decode legacy encodings first with [`common::decode_input`].
+/// - Single pass over the input; don't allocate per record beyond growing
+///   the output structures.
+/// - Never panic on arbitrary input — report problems as [`Diagnostic`]s.
+/// - Lenient mode (`options.strict == false`): return `Ok` with a best-effort
+///   [`Meet`] plus all diagnostics collected. Strict mode: `Err` on the
+///   first error-severity diagnostic.
 pub trait Codec {
     fn name(&self) -> &'static str;
 

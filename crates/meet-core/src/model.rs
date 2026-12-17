@@ -91,8 +91,8 @@ pub struct Athlete<'a> {
     /// Altersklasse (JGAK), e.g. "A", "20", "80+"; None for plain year-age.
     pub age_class: Option<Cow<'a, str>>,
     pub gender: Gender,
-    /// Up to three WA nation codes (3 ASCII bytes each), inline — storing
-    /// them in a fixed array avoids one heap allocation per athlete.
+    /// Up to three WA nation codes. Fixed array instead of a Vec to avoid
+    /// one allocation per athlete.
     pub nationalities: [Option<[u8; 3]>; 3],
     pub coach_id: Option<CoachId>,
 }

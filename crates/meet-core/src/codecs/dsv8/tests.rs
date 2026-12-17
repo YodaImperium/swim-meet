@@ -662,7 +662,7 @@ fn garbage_input_never_panics() {
         let _ = error_codes(&report);
     }
     // Non-UTF-8 input cannot be borrowed from, so parse rejects it with an
-    // error diagnostic — but it must still never panic.
+    // error diagnostic, but parsing must still not panic.
     let not_utf8: &[&[u8]] = &[
         b"\xFF\xFE\x00\x01;::;;\n\xC3\x28:;;\n",
         b"FORMAT:Vereinsmeldeliste;8;\nVERANSTALTUNG:Name;Ort;25;AUTOMATISCH;\nPNMELDUNG:K\xC3",

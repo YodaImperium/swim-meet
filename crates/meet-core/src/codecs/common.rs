@@ -1,5 +1,5 @@
-//! Byte-level primitives shared by the line-based codecs (DSV8, SDIF).
-//! Hot-loop helpers: they operate on slices and never allocate.
+//! Byte-level helpers shared by the line-based codecs (DSV8, SDIF).
+//! Everything here works on slices and doesn't allocate.
 
 use std::borrow::Cow;
 use std::hash::{Hasher, BuildHasherDefault};
@@ -8,8 +8,8 @@ use chrono::{NaiveDate, NaiveTime};
 
 use super::SourceEncoding;
 
-/// FxHash-style hasher: fast, non-cryptographic, well suited to the small
-/// integer/tuple keys the parsers use in their lookup maps.
+/// FxHash-style hasher. Fast, not cryptographic; fine for the small int keys
+/// used in the parser's lookup maps.
 pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
 
 #[derive(Debug, Default)]
@@ -49,11 +49,9 @@ impl Hasher for FxHasher {
     }
 }
 
-/// Decode raw file bytes into text according to the source encoding.
-///
-/// `Auto` (the default) is zero-copy when the input is valid UTF-8: it
-/// returns a borrowed slice. Legacy Windows-1252 files are decoded in one
-/// pass. A UTF-8 BOM is stripped in every mode.
+/// Decode raw file bytes into text. `Auto` (the default) borrows the input
+/// as-is when it's valid UTF-8 and falls back to a Windows-1252 decode
+/// otherwise. A UTF-8 BOM is stripped in every mode.
 #[must_use]
 pub fn decode_input(input: &[u8], encoding: SourceEncoding) -> Cow<'_, str> {
     let input = if input.starts_with(b"\xEF\xBB\xBF") {
@@ -123,13 +121,11 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
-/// A record line. Splitting off the record type and iterating the fields
-/// together scan the line once with a plain byte loop — lines are short
-/// (tens of bytes), so this beats per-separator `memchr` calls here.
+/// A record line. Record type and fields are split in a single byte loop
+/// over the line (lines are short, so per-separator `memchr` calls lose).
 ///
-/// Only the first `:` separates the record type from the body; any later
-/// `:` is data (times like `00:01:44,89` contain colons) and stays inside
-/// the field.
+/// Only the first `:` separates the record type from the body; later `:`
+/// are data (times like `00:01:44,89` contain colons).
 pub struct Record<'a> {
     line: &'a [u8],
 }

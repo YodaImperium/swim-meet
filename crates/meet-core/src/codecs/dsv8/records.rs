@@ -200,7 +200,7 @@ impl<'a> Parser<'a> {
     }
 
     /// PNMELDUNG (registration list, 10 fields incl. trainer nr) and PERSON
-    /// (club result list, 9 fields — no trainer number).
+    /// (club result list has 9 fields, no trainer number).
     pub(super) fn handle_person_record(&mut self, line: &'a [u8], mut f: Fields<'a>, base: usize, is_pnmeldung: bool) {
         let record = if is_pnmeldung { "PNMELDUNG" } else { "PERSON" };
         let end = base + line.len();

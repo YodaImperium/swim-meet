@@ -5,14 +5,11 @@
 //! Line structure: `RECORDTYPE:field;field;...` — the record type is the
 //! keyword before the first `:` (e.g. `WETTKAMPF`, `VEREIN`, `PNERGEBNIS`),
 //! the rest is a `;`-separated field list. Fields are positional: optional
-//! attributes still occupy their slot (empty between `;`). Leading/trailing
-//! whitespace inside a field is allowed and trimmed. Lines starting with
-//! `(*` are comments; `DATEIENDE` (no colon) must be the last element.
+//! attributes still occupy their slot (empty between `;`). Lines starting
+//! with `(*` are comments; `DATEIENDE` (no colon) must be the last element.
 //!
-//! The parser never panics on arbitrary input and never allocates per field:
-//! scanning runs on `&[u8]` slices of the decoded text (itself zero-copy for
-//! valid UTF-8), and strings are materialized only when a record is stored
-//! into the model arenas. All problems are reported as [`Diagnostic`]s.
+//! The parser works on `&[u8]` slices of the input and reports all problems
+//! as [`Diagnostic`]s instead of panicking.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 
@@ -40,7 +37,7 @@ use crate::model::{
     Timing, DqCode,
 };
 
-/// Lookup maps in the parser use the fast `FxHash` hasher (integer/tuple keys).
+/// Lookup maps use the `FxHash` hasher (keys are small ints/tuples).
 type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
 
 /// A record handler: `(body, absolute offset of body start)`.
@@ -312,13 +309,13 @@ fn parse_swim_time(raw: &[u8]) -> Option<SwimTime> {
     swim_time_to_millis(raw).map(|millis| SwimTime { millis })
 }
 
-/// Borrow a field as `&str`. The whole input was validated as UTF-8 up front,
-/// so this cannot fail; `unwrap_or("")` is panic-free insurance regardless.
+/// Borrow a field as `&str`. The input was validated as UTF-8 up front, so
+/// this can't fail; `unwrap_or("")` keeps it panic-free regardless.
 fn to_str(raw: &[u8]) -> &str {
     std::str::from_utf8(raw.trim_ascii()).unwrap_or("")
 }
 
-/// Borrow a field as `Cow::Borrowed` text for the model arenas (zero-copy).
+/// Borrow a field as text for the model (no copy).
 fn text(raw: &[u8]) -> Cow<'_, str> {
     Cow::Borrowed(to_str(raw))
 }
@@ -433,11 +430,9 @@ impl Codec for Dsv8 {
             }
         };
         let diags = DiagnosticCollector::new(text.as_bytes(), options.max_diagnostics);
-        // Cheap pre-pass (one SIMD memchr per line, ~0.5 ms/8 MiB): size the
-        // arenas and lookup maps once up front, so the parse itself never
-        // grows or rehashes them. `entries` is the only arena that can reach
-        // one record per line, so it gets the full count; results/splits and
-        // entity arenas get a quarter (list-type dependent, bounded memory).
+        // Count lines once up front so the vecs/maps are sized before the
+        // parse and don't grow mid-loop. `entries` can be one per line; the
+        // entity arenas get a quarter of that.
         let line_hint = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
         let entity_hint = line_hint / 4 + 8;
         let parser = Parser {
@@ -881,7 +876,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Find or create the entry for (subject, event). Returns the id and
-    /// whether the entry already existed — one map probe, not two.
+    /// whether it already existed.
     fn entry_for(
         &mut self,
         subject: EntrySubject,
@@ -889,7 +884,7 @@ impl<'a> Parser<'a> {
         seed: SwimTime,
     ) -> (EntryId, bool) {
         let key = (subject, event_id);
-        // `entry` hashes the key once; `get`+`insert` would hash it twice.
+        // entry() hashes the key once; get()+insert() would hash it twice
         match self.entry_by_key.entry(key) {
             std::collections::hash_map::Entry::Occupied(e) => (*e.get(), true),
             std::collections::hash_map::Entry::Vacant(e) => {
@@ -989,8 +984,7 @@ impl<'a> Parser<'a> {
             );
             return;
         }
-        // One memchr2 pass over the line yields both the record type and
-        // the field iterator.
+        // Split the line into record type + field iterator.
         let Some((raw_rt, fields)) = common::Record::new(line).split() else {
             if trimmed.eq_ignore_ascii_case(b"DATEIENDE") {
                 self.seen_dateiende = true;
@@ -1026,8 +1020,7 @@ impl<'a> Parser<'a> {
             }
         }
         let base = offset;
-        // Single pass over the known record-type constants: resolves the
-        // handler and the record id (for the per-list ALLOWED bitmask).
+        // Match the record keyword to its handler + id (for the ALLOWED bitmask).
         let (id, handler): (u8, Handler<'a>) = match rt {
             b"FORMAT" => (R_FORMAT, Self::handle_format),
             b"ERZEUGER" => (R_ERZEUGER, Self::handle_erzeuger),
